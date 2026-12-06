@@ -13,6 +13,7 @@ That's the only file you need. Everything runs from there:
     1   Set up this laptop
     2   Prepare this laptop to go back
     R   Reset a CPS laptop for the next job
+    D   Check the drivers on an HP laptop
 
   IN THE OFFICE
     3   Download the latest installers
@@ -38,6 +39,7 @@ It shows you the folder it's running from, which version of the scripts the stic
 | **A hire laptop arrives** | Plug USB in, Menu → **1**. |
 | **A hire laptop leaves** | Menu → **2**. Copy recordings off first. |
 | **A CPS laptop is back from a job** | Menu → **R**. Copy recordings off first. |
+| **An HP laptop's sound or another device is playing up** | Menu → **D**. Needs internet. |
 
 ### The one rule
 
@@ -81,6 +83,7 @@ To change settings, use **`CPS MENU.cmd` option 6**. To look inside, turn on **V
 | `CPS-Download.ps1` | Shared download logic (version resolution, evergreen URLs). |
 | `CPS-Tasks.ps1` | Power settings, OBS config, wallpaper, accounts, firewall, AI, default browser. |
 | `CPS-Drivers.ps1` | HP drivers via HP Image Assistant, with a Windows Update fallback. |
+| `Check-CPSDrivers.ps1` | Checks and updates an already set up HP laptop's drivers (option D). |
 | `Handback-CPS.ps1` | The clean-up logic for hire laptops going back (option 2). |
 | `Reset-CPSLaptop.ps1` | Resets a CPS laptop for the next job (option R). |
 | `CPS-DefaultApps.xml` | Makes Chrome the default browser. Read the comment inside before changing it. |
@@ -337,7 +340,8 @@ Each stick carries its own list of Wi-Fi networks, set in **`CPS MENU.cmd` optio
 
 On an HP, the **HP drivers (HP Image Assistant)** setting (straight after Wi-Fi), runs HP's own driver tool silently and installs the drivers HP recommend for that exact model. It does nothing on any other make. It exists because a plain Windows install on some HP models gets sound that only works after you open the Windows Sound dialog; HP's audio drivers fix that.
 
-- **It needs internet**, unlike the rest of the build: which drivers a laptop needs depends on its exact hardware. Without internet it is skipped and shows as failed in the summary. Add the network to the stick (option 6), then open the menu, untick everything except "Wi-Fi networks from this stick" and "HP drivers" and run it again.
+- **It needs internet**, unlike the rest of the build: which drivers a laptop needs depends on its exact hardware. Without internet it is skipped and shows as failed in the summary. Add the network to the stick (option 6), then open the menu, untick everything except "Wi-Fi networks from this stick" and "HP drivers" and run it again. On a laptop that is already set up, use **menu option D** instead.
+- **Menu option D** checks the drivers on a laptop that is already set up: it lists anything missing or out of date, then asks before installing. Use it when a laptop comes back with sound trouble, or after a big Windows update. Its log is `C:\CPS\Logs\Drivers_<date>.log`.
 - **Drivers only.** No BIOS, firmware or HP software. Change `HPDriversCategory` if you ever want more.
 - **Driver packs are kept on the stick** in `Software\HP\SoftPaqs\<model id>\`, so the second build of the same model is quicker. Menu option 3 keeps the tool itself (`Software\HP\HPIA\`) up to date.
 - **HP's business models only** (EliteBook, ProBook, ZBook). On a consumer HP (Pavilion, Envy, Victus, HP 15) HP Image Assistant reports "not supported" and the step gets drivers from Windows Update instead.
@@ -395,8 +399,8 @@ Install types: `msi`, `exe`, `exeTry`, `zipmsi`, `office`.
 | "Could not create 'CPS' - no admin password is set" | This stick has no admin password saved. Option 6 → 1. |
 | "Installed but not detected" | The install probably worked; the detection path in the catalogue is wrong. Check by hand. |
 | Nothing happens on double-click | Open `CPS MENU.cmd`, not the scripts. It asks for admin itself. |
-| HP laptop: sound only works after opening the Sound dialog | The HP audio drivers are missing. Run the build with "HP drivers" ticked, with internet. If it still happens, send Harry the `Deploy_<date>.log` and the `HPIA_<date>` folder from `C:\CPS\Logs`. |
-| "HP drivers: no internet" | HP Image Assistant needs the internet. Connect to Wi-Fi and run the build again with only "HP drivers" ticked. |
+| HP laptop: sound only works after opening the Sound dialog | The HP audio drivers are missing or were replaced. Menu option D, with internet. If it still happens, send Harry the `Deploy_<date>.log` and the `HPIA_<date>` folder from `C:\CPS\Logs`. |
+| "HP drivers: no internet" | HP Image Assistant needs the internet. Connect to Wi-Fi and use menu option D. |
 | R1 or Dante see no devices | Firewall. Make sure the "AV network firewall rules" box was ticked. |
 | The folder looks empty apart from the menu | That is correct - the scripts are in a hidden `System\` folder. |
 | Menu says the System folder is missing | It was copied with hidden items turned off. Turn them on and copy again. |
