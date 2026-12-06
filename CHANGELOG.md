@@ -8,6 +8,9 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 ## [Unreleased]
 
 ### Fixed
+- **Installs no longer overlap, and the progress bar names the right app.** Some installers (d&b ArrayCalc's bootstrapper) hand over to a second copy of themselves or to Windows Installer and exit straight away. The build used to move on at that point, so the bar said "Microsoft 365 Apps (12 of 12)" while ArrayCalc was still installing, and two MSI installs at once can fail with code 1618. Each install now waits for its whole family of installer processes and for Windows Installer to go idle. The bar counts finished apps, and shows what is running and for how long.
+- **Installer output stays off the screen.** Text an installer prints (ArrayCalc's `[Info] [eventlog/msi]` lines) now goes to `C:\CPS\Logs\Deploy_<date>\<App>.log`, with the command and the exit code; MSI installs also get a full `<App>.msi.log`, and Microsoft 365's logs go in the same folder.
+- **Readable build screen and log.** One line per app and per setting: number, name, OK / SKIP / WARN / FAIL, time taken, result, with any warning shown underneath it. The log opens with a summary (computer, mode, kit version, every result with its time, and what needs attention with where to look) and repeats it at the end.
 - **Windows Setup now joins the stick's own Wi-Fi networks**, not only the one built into the answer file, so it no longer stops at "Let's connect you to a network" asking for a password. Saving the option 6 window (and making a stick with option 9) adds one call to `System\Add-CPSWifi.ps1` to the specialize pass of the stick's `autounattend.xml`; that script adds the networks from `CPS-Local.ps1` before the network screen. The passwords stay in `CPS-Local.ps1`, so changing a network later needs nothing else. Option 4 warns if the answer file does not have the call yet. Log: `C:\CPS\Logs\CPS-SetupWifi.log`.
 
 ## [1.2.1] - 2026-12-06
