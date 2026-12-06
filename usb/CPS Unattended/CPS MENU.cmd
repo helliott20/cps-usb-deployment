@@ -117,6 +117,11 @@ echo     2   Clean a laptop before it goes back
 echo         Takes the CPS accounts and settings off again.
 echo         COPY ANY RECORDINGS OFF FIRST.
 echo.
+echo     R   Reset a CPS laptop for the next job
+echo         Clears the last job's files and recordings and puts
+echo         the CPS settings back. Stays signed in to Office,
+echo         Dropbox and Chrome. A few minutes.
+echo.
 echo   ----------------------------------------------------------
 echo     UPDATING AND CHECKING THIS USB STICK   ^(office job^)
 echo   ----------------------------------------------------------
@@ -148,11 +153,12 @@ if !SWCOUNT! LSS 5 (
 
 REM  "choice" takes a single keypress. No typing, no Enter, and no way to
 REM  crash the script by entering a stray quote - which "set /p" allowed.
-choice /c 123456780 /n /m "     What would you like to do?  "
+choice /c 123456780R /n /m "     What would you like to do?  "
 
 REM  choice returns 255 on an internal error and 0 on Ctrl+C. Neither should
 REM  be read as "the user picked option 0" and silently close the window.
 if errorlevel 255 goto menu
+if errorlevel 10 goto reset
 if errorlevel 9 goto end
 if errorlevel 8 goto updatescripts
 if errorlevel 7 goto guide
@@ -283,6 +289,61 @@ if errorlevel 1 (
   echo.
   pause
 )
+goto menu
+
+
+REM ===========================================================================
+:reset
+cls
+echo.
+echo   ==========================================================
+echo     RESET A CPS LAPTOP FOR THE NEXT JOB
+echo   ==========================================================
+echo.
+echo     For a CPS laptop back from a job. In the CPS and Client
+echo     accounts this deletes everything in:
+echo.
+echo       - Desktop ^(shortcuts are kept^), Documents, Downloads,
+echo         Pictures, Videos and Music
+echo       - C:\CPS\Recordings  ^(it asks first^)
+echo       - the recycle bin and the recent files lists
+echo.
+echo     Then it puts the CPS wallpaper, power settings, OBS
+echo     setup and folders back.
+echo.
+echo     It does NOT sign out of Office, Dropbox or Chrome, and
+echo     never touches Dropbox or OneDrive folders.
+echo.
+echo     For a HIRE laptop going back, use option 2 instead.
+echo.
+if "%ISADMIN%"=="0" (
+  echo     Windows will ask for permission first. Choose Yes.
+  echo.
+)
+echo   ----------------------------------------------------------
+echo.
+REM  Exact match, fail closed - see the clean-up section below.
+choice /c YN /n /m "     Reset this laptop now?  (Y/N)  "
+set "ANSWER=%errorlevel%"
+if not "%ANSWER%"=="1" goto menu
+cls
+if not exist "%ROOT%System\Reset-CPSLaptop.ps1" (
+  echo     The reset program is missing. Run option 8 to update the
+  echo     scripts, or tell Harry.
+  pause
+  goto menu
+)
+powershell.exe -ExecutionPolicy Bypass -NoProfile -File "%ROOT%System\Reset-CPSLaptop.ps1"
+if errorlevel 1 (
+  echo.
+  echo   ----------------------------------------------------------
+  echo     SOME OF THAT DID NOT WORK
+  echo   ----------------------------------------------------------
+  echo.
+  echo     Scroll up for the red lines. The log is in C:\CPS\Logs
+  echo.
+)
+pause
 goto menu
 
 
