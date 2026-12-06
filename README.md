@@ -92,6 +92,8 @@ To try unreleased changes on a test stick, choose **Latest test version (main br
 
 **Adding an app:** copy a block in `usb/CPS Unattended/System/CPS-AppCatalog.ps1` - the picker builds itself from that list. Details in the stick guide.
 
+**The answer-file template.** `usb/CPS Unattended/System/autounattend.template.xml` is the real answer file with the admin password and Wi-Fi key replaced by `@@CPS_...@@` placeholders, so it can be public and ship with every release. Make or remake it from a real file with `tools\New-AnswerTemplate.ps1 -Path E:\autounattend.xml` (it refuses if any secret is left), run `tools\Test-Kit.ps1`, and commit it. `Make a CPS stick.cmd` also saves one to the Desktop whenever it copies a real answer file and the kit has no template yet.
+
 **Changing the answer-file hooks:** edit `answer-file/scripts/`, then follow [`answer-file/Regenerate the answer file.md`](answer-file/Regenerate%20the%20answer%20file.md). Remember a stick only picks up hook changes when its `autounattend.xml` is regenerated - a release does not change it.
 
 ## Releasing
@@ -121,7 +123,7 @@ Versions follow `MAJOR.MINOR.PATCH`: patch for fixes, minor for additions, major
 **The easy way:** plug a 32 GB or bigger USB stick into a Windows PC and run **`Make a CPS stick.cmd`**:
 
 - **From a working CPS stick** (or choose **option 9** in its menu): the new stick gets that stick's settings (admin password, Wi-Fi networks, token), its `autounattend.xml` and its installers, so nothing has to be typed or downloaded twice.
-- **With no stick to hand:** download `CPS-Unattended-x.y.z.zip` from the latest [release](../../releases/latest), unzip it anywhere on the PC and run `Make a CPS stick.cmd` from there. It asks for the answer file and opens the settings window.
+- **With no stick to hand:** download `CPS-Unattended-x.y.z.zip` from the latest [release](../../releases/latest), unzip it anywhere on the PC and run `Make a CPS stick.cmd` from there. It opens the settings window for the admin password and Wi-Fi networks, and makes `autounattend.xml` from the kit's password-free template (see below).
 
 It then:
 
@@ -129,7 +131,7 @@ It then:
 2. If the stick **already has the Windows installer**, offers to keep it and only add or update the CPS files (the default - nothing is deleted).
 3. Otherwise writes Windows 11 from an ISO on the PC (Downloads, Desktop, Documents, or next to the kit) or, if there is none, downloads it from Microsoft into Downloads (via [Fido](https://github.com/pbatard/Fido); if Microsoft refuses a scripted download, it opens Microsoft's download page and picks the ISO up from Downloads).
 4. Copies the CPS kit, then updates it to the latest release.
-5. Copies the settings and answer file (from the stick it runs from, from the stick being wiped, or from another CPS stick plugged in), or asks for them.
+5. Copies the settings and answer file (from the stick it runs from, from the stick being wiped, or from another CPS stick plugged in). With no answer file to copy, it fills in `System\autounattend.template.xml` with the new stick's admin password and the Wi-Fi key of the network the template names; with no template yet, it looks for one saved on the PC (Downloads, Desktop, Documents) or asks.
 6. Copies the installers across if the source stick has them, then runs **option 3** and the **option 4** check.
 
 A wiped stick gets two partitions: **CPS-BOOT** (2 GB, FAT32), which starts the Windows installer on any UEFI PC with Secure Boot on, and **CPS** (NTFS, the rest), which holds the full Windows installer, the kit, the installers and `autounattend.xml`. NTFS because `install.wim` and some installers are over FAT32's 4 GB limit; the answer file's Windows PE script finds `sources\install.wim` on any drive letter. A File Explorer copy of a stick does not include the boot partition, so make copies with the script.

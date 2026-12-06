@@ -25,7 +25,7 @@ check "AdminAccountPassword[[:space:]]*=[[:space:]]*'[^']+'" "the admin password
 check "GitHubToken[[:space:]]*=[[:space:]]*'[^']+'"          "a GitHub token"
 check "(ghp_|github_pat_|gho_|ghs_)[A-Za-z0-9_]{20,}"        "a GitHub token"
 check "AccountPassword[0-9]=[A-BD-Za-z0-9%._~!*()-]"     "a password in a schneegans URL"
-check "keyMaterial(>|%3E|&gt;)[^<%&C[:space:].]"                        "a Wi-Fi key"
+check "keyMaterial(>|%3E|&gt;)[^<%&C@[:space:].]"                        "a Wi-Fi key"
 check "(^|[^A-Za-z])Password[[:space:]]*=[[:space:]]*'[^'C][^']*'"   "a Wi-Fi password"
 
 if [ $fail -ne 0 ]; then

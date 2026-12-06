@@ -17,6 +17,8 @@
          release).
       5. The per-stick settings code works: writing, re-reading, quoting,
          and the Wi-Fi network list and the profiles built from it.
+      6. The answer-file template round trip works, and the kit's template
+         (if there is one) holds no secrets.
 
     Exit code 0 if everything passed, 1 if anything failed.
 #>
@@ -81,10 +83,10 @@ $secretPatterns = [ordered] @{
     'admin password in a settings file'   = "AdminAccountPassword\s*=\s*'[^']+'"
     'GitHub token in a settings file'     = "GitHubToken\s*=\s*'[^']+'"
     'GitHub token'                        = '(ghp_|github_pat_|gho_|ghs_)[A-Za-z0-9_]{20,}'
-    'password in a schneegans URL'        = 'AccountPassword\d=(?!CHANGE_ME)[A-Za-z0-9%._~!*()-]+'
-    'Wi-Fi key in a WLAN profile'         = 'keyMaterial(>|%3E|&gt;)(?!CHANGE_ME)[^<%&\s.]+'
+    'password in a schneegans URL'        = 'AccountPassword\d=(?!CHANGE_ME|@@CPS_)[A-Za-z0-9%._~!*()-]+'
+    'Wi-Fi key in a WLAN profile'         = 'keyMaterial(>|%3E|&gt;)(?!CHANGE_ME|@@CPS_)[^<%&\s.]+'
     'Wi-Fi password in a settings file'   = "(?<![A-Za-z])Password\s*=\s*'(?!CHANGE_ME')[^']+'"
-    'password in an answer file'          = '<Password>\s*<Value>[^<]+</Value>'
+    'password in an answer file'          = '<(Administrator)?Password>\s*<Value>(?!@@CPS_)[^<]+</Value>'
 }
 $textFiles = $trackedFull | Where-Object { $_ -notmatch '\.(jpg|jpeg|png|ico|zip|exe|msi)$' }
 $found = $false
@@ -225,6 +227,61 @@ try {
     Fail "settings tests crashed: $( $_.Exception.Message )"
 } finally {
     Remove-Item -LiteralPath $sandbox -Recurse -Force -ErrorAction 'SilentlyContinue'
+}
+
+
+# --- 6. Answer-file template ------------------------------------------------------
+try {
+    . ( Join-Path $kit 'System\CPS-AnswerFile.ps1' )
+    # A made-up answer file with the secrets in every form the generator
+    # uses. Element names come from variables so the secret scan above does
+    # not flag this test itself.
+    $pw  = "Pa`$`$ w0rd&<x>'q"
+    $key = 'Wifi&Key "123"'
+    $v   = 'Value'
+    $km  = 'keyMaterial'
+    function ConvertTo-Obscured { param( $s, $suffix ) [Convert]::ToBase64String( [Text.Encoding]::Unicode.GetBytes( $s + $suffix ) ) }
+    $x2k = [Security.SecurityElement]::Escape( [Security.SecurityElement]::Escape( $key ) )
+    $real = @"
+<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend">
+<!--https://schneegans.de/windows/unattend-generator/?AccountPassword0=$( [Uri]::EscapeDataString( $pw ) )&WifiKey=$( [Net.WebUtility]::UrlEncode( $key ) )-->
+<settings pass="oobeSystem"><component>
+<UserAccounts><AdministratorPassword><$v>$( ConvertTo-Obscured $pw 'AdministratorPassword' )</$v><PlainText>false</PlainText></AdministratorPassword>
+<LocalAccounts><LocalAccount><Password>
+  <$v>$( ConvertTo-Obscured $pw 'Password' )</$v>
+  <PlainText>false</PlainText>
+</Password><Name>CPS</Name></LocalAccount></LocalAccounts></UserAccounts>
+<AutoLogon><Password><$v>$( ConvertTo-Obscured $pw 'Password' )</$v><PlainText>false</PlainText></Password></AutoLogon>
+</component></settings>
+<Extensions xmlns="https://schneegans.de/windows/unattend-generator/">
+<File path="C:\Windows\Setup\Scripts\Wifi.xml"><![CDATA[<WLANProfile><name>CPS Wi-Fi Network</name><$km>$key</$km></WLANProfile>]]></File>
+<File path="x.ps1">`$p = '&lt;WLANProfile&gt;&lt;name&gt;CPS Wi-Fi Network&lt;/name&gt;&lt;$km&gt;$x2k&lt;/$km&gt;'</File>
+</Extensions>
+</unattend>
+"@
+    $tpl = ConvertTo-CPSAnswerTemplate $real
+    $leaks = @( @( $pw, $key, ( ConvertTo-Obscured $pw 'Password' ), ( ConvertTo-Obscured $pw 'AdministratorPassword' ), [Uri]::EscapeDataString( $pw ) ) | Where-Object { $tpl.Contains( $_ ) } )
+    if ( $leaks.Count -eq 0 ) { Pass 'answer-file template has no secrets' } else { Fail 'answer-file template still contains a secret' }
+    if ( ( Get-CPSTemplateWifiName $tpl ) -eq 'CPS Wi-Fi Network' ) { Pass 'answer-file template records the Wi-Fi network' } else { Fail 'answer-file template lost the Wi-Fi network name' }
+    $back = ConvertFrom-CPSAnswerTemplate -Template $tpl -AdminPassword $pw -WifiKey $key
+    $got = Get-CPSAnswerSecrets $back
+    if ( $got.Passwords.Count -eq 1 -and $got.Passwords[0] -ceq $pw -and $got.WifiKeys.Count -eq 1 -and $got.WifiKeys[0] -ceq $key -and
+         $back.Contains( "<$km>$key</$km>" ) -and $back.Contains( $x2k ) ) { Pass 'answer file made from the template has the password and Wi-Fi key back' }
+    else { Fail 'answer file made from the template is wrong' }
+
+    # The real template in the kit, once there is one.
+    $kitTemplate = Join-Path $kit 'System\autounattend.template.xml'
+    if ( Test-Path -LiteralPath $kitTemplate ) {
+        $t = [System.IO.File]::ReadAllText( $kitTemplate )
+        $s = Get-CPSAnswerSecrets $t
+        if ( $s.Passwords.Count -eq 0 -and $s.WifiKeys.Count -eq 0 ) { Pass 'autounattend.template.xml holds no password or Wi-Fi key' }
+        else { Fail 'autounattend.template.xml contains a password or Wi-Fi key - remake it with tools\New-AnswerTemplate.ps1' }
+        try { [void] ( ConvertFrom-CPSAnswerTemplate -Template $t -AdminPassword 'test-only-1' -WifiKey 'test-only-2' ); Pass 'autounattend.template.xml fills in to a valid answer file' }
+        catch { Fail "autounattend.template.xml does not fill in: $( $_.Exception.Message )" }
+    }
+} catch {
+    Fail "answer-file template tests crashed: $( $_.Exception.Message )"
 }
 
 
