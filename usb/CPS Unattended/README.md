@@ -389,7 +389,9 @@ Install types: `msi`, `exe`, `exeTry`, `zipmsi`, `office`.
 
 ## If something goes wrong
 
-**Logs are at `C:\CPS\Logs\Deploy_<date>.log`** — every action, with the reason for each failure.
+**Logs are at `C:\CPS\Logs\Deploy_<date>.log`.** The summary is at the top (and again at the bottom): every app and setting with OK / SKIP / WARN / FAIL, how long it took, and a "these need attention" list. Below it is every step in order; search for an app's name to find its part.
+
+Each app's installer writes into its own file in the folder next to the log, `C:\CPS\Logs\Deploy_<date>\`: `<App>.log` is what the installer printed (and its exit code), `<App>.msi.log` is Windows Installer's own detailed log, and Microsoft 365's setup logs are there too. On screen you only see one line per app.
 
 | Symptom | Cause |
 |---|---|

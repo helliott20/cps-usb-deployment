@@ -20,6 +20,9 @@
       6. The answer-file template round trip works, the stick Wi-Fi call is
          added to an answer file correctly, and the kit's template
          (if there is one) holds no secrets.
+      7. Installers run the way a build runs them: output into the app's
+         log file and off the screen, exit codes kept, and the build waits
+         for installers that hand over to a second copy of themselves.
 
     Exit code 0 if everything passed, 1 if anything failed.
 #>
@@ -324,6 +327,112 @@ try {
     Fail "answer-file template tests crashed: $( $_.Exception.Message )"
 }
 
+
+
+# --- 7. Running installers -------------------------------------------------------
+# A stand-in for d&b's ArrayCalc bootstrapper: a windowed program that attaches
+# itself to its parent's console and prints its log there, and that can
+# relaunch itself and exit at once, leaving the copy to do the work. The build
+# must keep that output off the screen and in the app's log file, and must not
+# move on to the next app until the copy has finished.
+Write-Host ''
+try {
+    . ( Join-Path $kit 'System\CPS-Tasks.ps1' )
+    $box = Join-Path ( [System.IO.Path]::GetTempPath() ) ( 'CPSInstTest_' + [guid]::NewGuid().ToString( 'N' ) )
+    New-Item -Path $box -ItemType 'Directory' -Force | Out-Null
+    $fakeExe = Join-Path $box 'FakeSetup.exe'
+    $src = @'
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+public static class FakeSetup {
+    [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
+    [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
+    public static int Main(string[] args) {
+        string mode = args.Length > 0 ? args[0] : "";
+        if (mode == "relaunch") {
+            ProcessStartInfo psi = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "child \"" + args[1] + "\"");
+            psi.UseShellExecute = false;
+            Process.Start(psi);
+            return 0;
+        }
+        if (mode == "stdout") {
+            Console.Out.WriteLine("[Info] plain output");
+            Console.Out.Flush();
+            return 0;
+        }
+        bool attached = AttachConsole(-1);
+        IntPtr w = GetConsoleWindow();
+        if (mode == "/q") { File.WriteAllText(args[1], "attached=" + attached + " visible=" + (w != IntPtr.Zero && IsWindowVisible(w))); }
+        Console.Out.WriteLine("[Info] [bootstrapper]: fake installer output");
+        Console.Out.Flush();
+        Thread.Sleep(3000);
+        if (mode == "child") { File.WriteAllText(args[1], "done"); return 0; }
+        return 3010;
+    }
+}
+'@
+    Add-Type -TypeDefinition $src -OutputAssembly $fakeExe -OutputType 'WindowsApplication'
+
+    # Like ArrayCalc: attaches to its parent's console. Exit code kept, and it
+    # waited for the program. What it prints goes to an invisible console
+    # (cmd.exe's, started with no window), not the build screen.
+    $log1 = Join-Path $box 'logs\Plain.log'
+    $report = Join-Path $box 'console.txt'
+    $t = [System.Diagnostics.Stopwatch]::StartNew()
+    $r = Invoke-CPSInstaller -FilePath $fakeExe -Arguments "/q `"$report`"" -TimeoutMinutes 2 -LogPath $log1
+    $t.Stop()
+    if ( $r.Success -and $r.ExitCode -eq 3010 -and $r.RebootNeeded ) { Pass 'installer exit code 3010 comes back as success, reboot pending' }
+    else { Fail "installer exit code came back wrong: $( $r.ExitCode ) $( $r.Error )" }
+    if ( $t.Elapsed.TotalSeconds -ge 2.5 ) { Pass 'waits for a windowed installer to finish' }
+    else { Fail "returned after $( [int] $t.Elapsed.TotalMilliseconds ) ms, before the installer finished" }
+    $seen = $( if ( Test-Path -LiteralPath $report ) { [System.IO.File]::ReadAllText( $report ) } else { 'no report' } )
+    if ( $seen -match 'visible=False' ) { Pass "an installer that grabs its parent's console gets an invisible one ($seen)" }
+    else { Fail "an installer that grabs its parent's console can show on screen: $seen" }
+    $logText = $( if ( Test-Path -LiteralPath $log1 ) { [System.IO.File]::ReadAllText( $log1 ) } else { '' } )
+
+    # Ordinary output goes into the app's log file.
+    $logS = Join-Path $box 'logs\Stdout.log'
+    $r = Invoke-CPSInstaller -FilePath $fakeExe -Arguments 'stdout' -TimeoutMinutes 2 -LogPath $logS
+    $sText = $( if ( Test-Path -LiteralPath $logS ) { [System.IO.File]::ReadAllText( $logS ) } else { '' } )
+    if ( $sText -match 'plain output' ) { Pass "installer output goes to the app's log file" }
+    else { Fail "installer output did not reach the app's log file. Log: $sText" }
+    if ( $logText -match 'Command: ' -and $logText -match 'Exit code 3010' ) { Pass 'app log records the command and the exit code' }
+    else { Fail 'app log is missing the command or the exit code' }
+
+    # Relaunching installer: the first process exits at once, the copy works on.
+    $marker = Join-Path $box 'child-finished.txt'
+    $r = Invoke-CPSInstaller -FilePath $fakeExe -Arguments "relaunch `"$marker`"" -TimeoutMinutes 2 -LogPath ( Join-Path $box 'logs\Relaunch.log' )
+    if ( Test-Path -LiteralPath $marker ) { Pass 'waits for an installer that relaunches itself' }
+    else { Fail 'moved on while the relaunched installer was still running' }
+    Start-Sleep -Seconds 4   # let a straggler finish before the folder goes
+
+    # Quotes in the switches survive the trip through cmd.exe.
+    $r = Invoke-CPSInstaller -FilePath ( Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe' ) `
+                             -Arguments '-NoProfile -Command "Write-Output ''quoted ok''; exit 7"' -TimeoutMinutes 2 -LogPath ( Join-Path $box 'logs\Quotes.log' )
+    $qText = [System.IO.File]::ReadAllText( ( Join-Path $box 'logs\Quotes.log' ) )
+    if ( -not $r.Success -and $r.ExitCode -eq 7 -and $qText -match 'quoted ok' ) { Pass 'quoted switches and failure exit codes come through' }
+    else { Fail "quoted switches or exit code went wrong: code $( $r.ExitCode ), log: $qText" }
+
+    # The one-line-per-step console output and its log lines.
+    $script:CPSLogFile = Join-Path $box 'Deploy_test.log'
+    Start-CPSStep -Label '1/1  Test app'
+    Write-CPSLog 'detail that belongs in the file only' -Level 'INFO'
+    Write-CPSLog 'a warning worth showing' -Level 'WARN'
+    Show-CPSStepLine -Counter '1/1' -Name 'Test app' -Level 'WARN' -Result 'Installed but not detected' -Elapsed ( [TimeSpan]::FromSeconds( 75 ) ) 6>$null
+    $script:CPSLogFile = $null
+    $dText = [System.IO.File]::ReadAllText( ( Join-Path $box 'Deploy_test.log' ) )
+    if ( $dText -match 'detail that belongs in the file only' -and $dText -match 'RESULT: Test app - Installed but not detected \(1:15\)' ) { Pass 'step details and result line reach the log' }
+    else { Fail "step log is wrong: $dText" }
+    if ( -not $script:CPSConsoleQuiet ) { Pass 'console is no longer quiet after a step' } else { Fail 'console left quiet after a step' }
+
+    Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
+} catch {
+    Fail "installer tests crashed: $( $_.Exception.Message ) at $( $_.InvocationInfo.PositionMessage ) $( $_.ScriptStackTrace )"
+}
 
 Write-Host ''
 if ( $failures.Count -gt 0 ) {

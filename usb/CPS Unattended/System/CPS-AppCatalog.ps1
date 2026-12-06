@@ -494,7 +494,9 @@ function Get-CPSAppCatalog {
             Type        = 'zipmsi'
             MsiName     = 'ArrayCalc.msi'
             Args        = '/qn /norestart'
-            ExeArgsList = @( '/q', '/q /msi "/norestart"', '/quiet' )
+            # {LogDir}: the bootstrapper writes its own log files into this
+            # app's folder under C:\CPS\Logs\Deploy_<date>\.
+            ExeArgsList = @( '/q /l "{LogDir}"', '/q', '/q /msi "/norestart"', '/quiet' )
         }
         Detect   = {
             Test-CPSAppInstalled -DisplayNameLike @( 'ArrayCalc*' ) `

@@ -36,12 +36,34 @@ function Initialize-CPSLog {
 }
 
 function Write-CPSLog {
+    <#
+        Writes one line to the console and to the log file.
+
+        While $script:CPSConsoleQuiet is $true (Deploy-CPS.ps1 sets it while
+        it works through one app or one setting), INFO / OK / SKIP lines go to
+        the log file only, so the console shows one line per step instead of a
+        running commentary. WARN and FAIL lines are held back and shown,
+        indented, under that step's line by Show-CPSStepLine - so a problem is
+        never hidden, and it appears next to the step it belongs to.
+    #>
     param(
-        [Parameter(Mandatory)] [string] $Message,
+        [Parameter(Mandatory)] [AllowEmptyString()] [string] $Message,
         [ValidateSet( 'INFO', 'OK', 'WARN', 'FAIL', 'SKIP' )] [string] $Level = 'INFO'
     )
 
     $line = '{0}  [{1,-4}]  {2}' -f ( Get-Date -Format 'HH:mm:ss' ), $Level, $Message
+
+    if ( $script:CPSLogFile ) {
+        try { $line | Out-File -FilePath $script:CPSLogFile -Append -Encoding 'UTF8' } catch { }
+    }
+
+    if ( $script:CPSConsoleQuiet ) {
+        if ( $Level -in @( 'WARN', 'FAIL' ) ) {
+            if ( $null -eq $script:CPSConsoleHeld ) { $script:CPSConsoleHeld = New-Object System.Collections.Generic.List[object] }
+            $script:CPSConsoleHeld.Add( @{ Level = $Level; Message = $Message.Trim() } )
+        }
+        return
+    }
 
     $colour = switch ( $Level ) {
         'OK'   { 'Green' }
@@ -51,9 +73,381 @@ function Write-CPSLog {
         default { 'Gray' }
     }
     Write-Host $line -ForegroundColor $colour
+}
+
+
+function Format-CPSDuration {
+    # 0:42, 3:05, 1:02:10 - short enough for a console column.
+    param( [TimeSpan] $Span )
+    if ( $Span.TotalHours -ge 1 ) { return '{0}:{1:mm\:ss}' -f [int][math]::Floor( $Span.TotalHours ), $Span }
+    return '{0}:{1:ss}' -f [int][math]::Floor( $Span.TotalMinutes ), $Span
+}
+
+
+function Start-CPSStep {
+    <#
+        Marks the start of one step (an app or a setting) in the log file, and
+        turns the console quiet until Show-CPSStepLine prints the step's line.
+    #>
+    param( [Parameter(Mandatory)] [string] $Label )
+
+    $script:CPSConsoleQuiet = $false
+    $script:CPSConsoleHeld  = New-Object System.Collections.Generic.List[object]
+    if ( $script:CPSLogFile ) {
+        try {
+            @( '', "---- $Label $( '-' * [math]::Max( 4, 70 - $Label.Length ) )" ) |
+                Out-File -FilePath $script:CPSLogFile -Append -Encoding 'UTF8'
+        } catch { }
+    }
+    $script:CPSConsoleQuiet = $true
+}
+
+
+function Show-CPSStepLine {
+    <#
+        Prints the one console line for a finished step, then any warnings or
+        failures that were held back while it ran. Also writes the same line to
+        the log file, so the log reads the same way as the screen.
+
+          3/12  Google Chrome                       OK     0:42  Installed
+         10/12  d&b ArrayCalc                       FAIL   3:41  No working silent switch
+                ! d&b ArrayCalc - none of the silent switches worked ...
+                  details: C:\CPS\Logs\Deploy_2026-12-06_22-01-13\ArrayCalc.log
+    #>
+    param(
+        [string] $Counter = '',
+        [Parameter(Mandatory)] [string] $Name,
+        [Parameter(Mandatory)] [string] $Level,
+        [string] $Result = '',
+        [TimeSpan] $Elapsed = [TimeSpan]::Zero,
+        [string] $DetailPath = ''
+    )
+
+    $script:CPSConsoleQuiet = $false
+
+    $status = $( if ( $Level -eq 'INFO' ) { '--' } else { $Level } )
+    $shown  = $Name
+    if ( $shown.Length -gt 36 ) { $shown = $shown.Substring( 0, 35 ) + '~' }
+    $text = '  {0,6}  {1,-36}  {2,-4}  {3,7}  {4}' -f $Counter, $shown, $status, ( Format-CPSDuration $Elapsed ), $Result
+
+    $colour = switch ( $Level ) {
+        'OK'   { 'Green' }
+        'WARN' { 'Yellow' }
+        'FAIL' { 'Red' }
+        default { 'DarkGray' }
+    }
+    Write-Host $text -ForegroundColor $colour
+
+    $logLines = @( ( '{0}  [{1,-4}]  RESULT: {2} - {3} ({4})' -f ( Get-Date -Format 'HH:mm:ss' ), $status, $Name, $Result, ( Format-CPSDuration $Elapsed ) ) )
+
+    $held = @()
+    # ToArray(), not @( ): Windows PowerShell 5.1 throws "Argument types do
+    # not match" on @( ) round a generic List.
+    if ( $null -ne $script:CPSConsoleHeld ) { $held = $script:CPSConsoleHeld.ToArray() }
+    foreach ( $h in $held ) {
+        $c = $( if ( $h.Level -eq 'FAIL' ) { 'Red' } else { 'Yellow' } )
+        Write-Host ( '          ! {0}' -f $h.Message ) -ForegroundColor $c
+    }
+    if ( $DetailPath -and $Level -in @( 'WARN', 'FAIL' ) ) {
+        Write-Host ( '            details: {0}' -f $DetailPath ) -ForegroundColor 'DarkGray'
+    }
+    if ( $DetailPath ) {
+        $logLines += ( '          installer output: {0}' -f $DetailPath )
+    }
 
     if ( $script:CPSLogFile ) {
-        try { $line | Out-File -FilePath $script:CPSLogFile -Append -Encoding 'UTF8' } catch { }
+        try { $logLines | Out-File -FilePath $script:CPSLogFile -Append -Encoding 'UTF8' } catch { }
+    }
+    $script:CPSConsoleHeld = $null
+}
+
+
+# ---------------------------------------------------------------------------
+# RUNNING INSTALLERS
+# ---------------------------------------------------------------------------
+
+# What Write-Progress should show while an installer runs. Deploy-CPS.ps1 sets
+# it per app; Invoke-CPSInstaller adds the running file and elapsed time as the
+# bar's "current operation" line so a long install visibly ticks over.
+$script:CPSProgress = $null
+
+function Update-CPSProcessTree {
+    <#
+        Adds to $Known every process started since $Since whose parent is
+        already in $Known. Called repeatedly while an installer runs, so it
+        builds up the installer's whole family: the bootstrapper, whatever it
+        relaunches itself as, and the msiexec it hands over to.
+    #>
+    param(
+        [Parameter(Mandatory)] [hashtable] $Known,
+        [Parameter(Mandatory)] [datetime] $Since,
+
+        # The installer's own file name and folder. A process started since
+        # $Since that has the same name, or runs from the same folder, belongs
+        # to the install even if the parent that started it had already gone
+        # before we looked (a bootstrapper that relaunches itself and exits).
+        [string] $SameName = '',
+        [string] $SameFolder = ''
+    )
+
+    $all = @( Get-CimInstance -ClassName 'Win32_Process' -ErrorAction SilentlyContinue |
+              Where-Object { -not $_.CreationDate -or $_.CreationDate -ge $Since } )
+    do {
+        $added = $false
+        foreach ( $p in $all ) {
+            $id = [int] $p.ProcessId
+            if ( $Known.ContainsKey( $id ) ) { continue }
+            $belongs = $Known.ContainsKey( [int] $p.ParentProcessId )
+            if ( -not $belongs -and $SameName -and $p.Name -eq $SameName ) { $belongs = $true }
+            if ( -not $belongs -and $SameFolder -and $p.ExecutablePath -and
+                 $p.ExecutablePath.StartsWith( $SameFolder.TrimEnd( '\' ) + '\', [System.StringComparison]::OrdinalIgnoreCase ) ) { $belongs = $true }
+            if ( -not $belongs ) { continue }
+            $Known[ $id ] = [string] $p.Name
+            $added = $true
+        }
+    } while ( $added )
+}
+
+
+function Add-CPSInstallerLog {
+    <#
+        Appends lines to an installer's log file. Opened shared, because a
+        process the installer left running may still hold the same file open
+        for its own output; and never throws, because a log line is not worth
+        failing an install over.
+    #>
+    param( [string] $Path, [string[]] $Lines )
+    if ( -not $Path ) { return }
+    try {
+        $fs = New-Object System.IO.FileStream( $Path, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite )
+        try {
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes( ( $Lines -join "`r`n" ) + "`r`n" )
+            $fs.Write( $bytes, 0, $bytes.Length )
+        } finally {
+            $fs.Dispose()
+        }
+    } catch { }
+}
+
+
+function Test-CPSMsiBusy {
+    # Windows Installer holds this mutex while any MSI install is running.
+    try {
+        $m = [System.Threading.Mutex]::OpenExisting( 'Global\_MSIExecute' )
+        $m.Dispose()
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+
+function Stop-CPSProcessTree {
+    param( [int[]] $Ids )
+    foreach ( $id in $Ids ) {
+        try { & "$env:SystemRoot\System32\taskkill.exe" /PID $id /T /F 2>&1 | Out-Null } catch { }
+    }
+}
+
+
+function Invoke-CPSInstaller {
+    <#
+        Runs one installer, keeps its output off the screen, waits until it
+        has REALLY finished, and interprets its exit code.
+
+          0    = installed
+          3010 = installed, wants a reboot (perfectly fine, we reboot at the end)
+          1641 = installed and is rebooting
+
+        OUTPUT. Some installers - d&b's ArrayCalc bootstrapper is the one that
+        did it - attach themselves to the console of whatever started them and
+        print their own log straight into the build window. So the installer
+        is started through a hidden cmd.exe: its "parent console" is then an
+        invisible one, and anything it prints to standard output or standard
+        error is redirected into -LogPath instead.
+
+        FINISHED MEANS FINISHED. Some bootstrappers relaunch themselves (or
+        hand over to msiexec) and the first process exits straight away. The
+        build used to take that as "done" and move on, so the next app's
+        progress bar was showing while the previous one was still installing
+        - and two MSI installs at once fail with code 1618. So this follows
+        the installer's whole process family, waits for any installer-looking
+        process in it to finish, and then waits for Windows Installer itself
+        to go idle before returning.
+    #>
+    param(
+        [Parameter(Mandatory)] [string] $FilePath,
+        [string] $Arguments = '',
+        [int] $TimeoutMinutes = 30,
+
+        # Where to run it FROM. Leave blank and it defaults to the folder the
+        # installer itself is in, which is what you almost always want.
+        #
+        # This matters for anything extracted from an archive. ArrayCalc unzips
+        # to a folder containing the installer plus its payload, and installers
+        # of that shape routinely look for their own files relative to the
+        # CURRENT DIRECTORY rather than to the executable. Without this, the
+        # installer inherits whatever directory PowerShell happened to be in -
+        # usually C:\Windows\System32 after elevation - and launches, finds
+        # nothing, and fails in a way that is very hard to read from a log.
+        [string] $WorkingDirectory = '',
+
+        # File that receives the installer's own console output. Appended to,
+        # so several attempts at one app end up in one file.
+        [string] $LogPath = ''
+    )
+
+    $leaf = Split-Path -Leaf $FilePath
+
+    try {
+        $wd = $WorkingDirectory
+        if ( [string]::IsNullOrWhiteSpace( $wd ) ) {
+            # Skipped for bare command names like 'msiexec.exe', which have no
+            # directory part - the caller passes -WorkingDirectory for those.
+            $parent = Split-Path -Parent $FilePath
+            if ( $parent -and ( Test-Path -LiteralPath $parent -PathType 'Container' ) ) { $wd = $parent }
+        }
+
+        if ( $LogPath ) {
+            try {
+                $logParent = Split-Path -Parent $LogPath
+                if ( $logParent -and -not ( Test-Path -LiteralPath $logParent ) ) {
+                    New-Item -Path $logParent -ItemType 'Directory' -Force | Out-Null
+                }
+                Add-CPSInstallerLog -Path $LogPath -Lines @( '', "===== $( Get-Date -Format 'yyyy-MM-dd HH:mm:ss' )", "Command: `"$FilePath`" $Arguments", '' )
+                if ( -not ( Test-Path -LiteralPath $LogPath ) ) { $LogPath = '' }
+            } catch {
+                $LogPath = ''
+            }
+        }
+
+        # cmd.exe would read %, ^, &, |, < and > in the arguments as its own
+        # syntax. None of the catalogue's switches use them, but if one ever
+        # does, run the installer directly rather than mangle its command line
+        # (its output may then reach the console, which is the lesser evil).
+        $viaCmd = [bool] $LogPath -and ( $Arguments -notmatch '[%^&|<>]' ) -and
+                  ( $FilePath -notmatch '[%"]' ) -and ( $LogPath -notmatch '[%"]' )
+
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.UseShellExecute = $false
+        $psi.CreateNoWindow  = $true
+        if ( $wd -and ( Test-Path -LiteralPath $wd -PathType 'Container' ) ) { $psi.WorkingDirectory = $wd }
+
+        if ( $viaCmd ) {
+            # /d  skip AutoRun   /s /c  run the rest exactly as written
+            # <nul  nothing can sit waiting for keyboard input
+            $psi.FileName  = Join-Path $env:SystemRoot 'System32\cmd.exe'
+            $psi.Arguments = '/d /s /c ""{0}" {1} <nul >>"{2}" 2>&1"' -f $FilePath, $Arguments, $LogPath
+        } else {
+            $psi.FileName  = $FilePath
+            $psi.Arguments = $Arguments
+        }
+
+        $since = ( Get-Date ).AddSeconds( -2 )
+        $proc  = [System.Diagnostics.Process]::Start( $psi )
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        $limit = [TimeSpan]::FromMinutes( $TimeoutMinutes )
+
+        $family   = @{ $proc.Id = $leaf }
+        # msiexec is shared by every MSI install on the machine, so its name
+        # is no clue; its folder is System32, which is no clue either.
+        $treeArgs = @{ Known = $family; Since = $since }
+        if ( $leaf -ne 'msiexec.exe' ) {
+            $treeArgs.SameName = $leaf
+            $folder = Split-Path -Parent $FilePath
+            if ( $folder -and $folder -notlike "$env:SystemRoot*" ) { $treeArgs.SameFolder = $folder }
+        }
+        $lastScan = [TimeSpan]::FromSeconds( -10 )
+        $lastDraw = [TimeSpan]::FromSeconds( -10 )
+
+        $showProgress = {
+            param( [string] $What )
+            if ( $script:CPSProgress -and ( $clock.Elapsed - $lastDraw ).TotalSeconds -ge 1 ) {
+                $p = $script:CPSProgress
+                Write-Progress -Id $p.Id -Activity $p.Activity -Status $p.Status -PercentComplete $p.Percent `
+                               -CurrentOperation ( '{0} - {1}' -f $What, ( Format-CPSDuration $clock.Elapsed ) )
+                $lastDraw = $clock.Elapsed
+            }
+        }
+
+        # --- 1. The process we started ---------------------------------------
+        while ( -not $proc.HasExited ) {
+            if ( $clock.Elapsed -ge $limit ) {
+                # Still running after the timeout. Almost always a dialog
+                # waiting for input. Kill it and report clearly, not hang.
+                Update-CPSProcessTree @treeArgs
+                Stop-CPSProcessTree -Ids @( $family.Keys )
+                Start-Sleep -Seconds 2
+                Add-CPSInstallerLog -Path $LogPath -Lines @( "[CPS] Stopped after $TimeoutMinutes minutes - it was most likely waiting on a dialog." )
+                return @{
+                    Success      = $false
+                    ExitCode     = -2
+                    TimedOut     = $true
+                    RebootNeeded = $false
+                    Error        = "Gave up after $TimeoutMinutes minutes - the installer was most likely waiting on a dialog."
+                }
+            }
+            # Look often at first, when a bootstrapper is most likely to hand
+            # over to something else, then every few seconds.
+            $every = $( if ( $clock.Elapsed.TotalSeconds -lt 20 ) { 0.5 } else { 3 } )
+            if ( ( $clock.Elapsed - $lastScan ).TotalSeconds -ge $every ) {
+                Update-CPSProcessTree @treeArgs
+                $lastScan = $clock.Elapsed
+            }
+            . $showProgress "Running $leaf"
+            Start-Sleep -Milliseconds 500
+        }
+        $proc.WaitForExit()
+        $code = $proc.ExitCode
+
+        # --- 2. Anything it left running ---------------------------------------
+        # Only installer-looking processes are waited for: plenty of installers
+        # start the app itself at the end (Zoom, Dropbox), and that is meant to
+        # keep running.
+        Update-CPSProcessTree @treeArgs
+        $leftDeadline = $clock.Elapsed.Add( [TimeSpan]::FromMinutes( [math]::Max( 5, $TimeoutMinutes ) ) )
+        $mainName     = [System.IO.Path]::GetFileNameWithoutExtension( $leaf )
+        while ( $true ) {
+            $waitingOn = @()
+            foreach ( $id in @( $family.Keys ) ) {
+                if ( $id -eq $proc.Id ) { continue }
+                $n = [System.IO.Path]::GetFileNameWithoutExtension( [string] $family[ $id ] )
+                if ( $n -eq 'cmd' -or $n -eq 'conhost' ) { continue }
+                if ( $n -notmatch '(?i)msiexec|setup|install|bootstrap|unins|^is-|\.tmp$' -and $n -ne $mainName ) { continue }
+                if ( Get-Process -Id $id -ErrorAction SilentlyContinue ) { $waitingOn += "$n.exe" }
+            }
+            if ( $waitingOn.Count -eq 0 ) { break }
+            if ( $clock.Elapsed -ge $leftDeadline ) {
+                Add-CPSInstallerLog -Path $LogPath -Lines @( "[CPS] Moved on while still running: $( $waitingOn -join ', ' )" )
+                break
+            }
+            . $showProgress "Waiting for $( $waitingOn[0] ) to finish"
+            Start-Sleep -Seconds 1
+            if ( ( $clock.Elapsed - $lastScan ).TotalSeconds -ge 3 ) {
+                Update-CPSProcessTree @treeArgs
+                $lastScan = $clock.Elapsed
+            }
+        }
+
+        # --- 3. Windows Installer itself ---------------------------------------
+        # Covers the msiexec a bootstrapper hands over to even when it slipped
+        # out of the family above (if its parent exited between two looks).
+        $msiDeadline = $clock.Elapsed.Add( [TimeSpan]::FromMinutes( 10 ) )
+        while ( ( Test-CPSMsiBusy ) -and $clock.Elapsed -lt $msiDeadline ) {
+            . $showProgress 'Waiting for Windows Installer to finish'
+            Start-Sleep -Seconds 1
+        }
+
+        Add-CPSInstallerLog -Path $LogPath -Lines @( "[CPS] Exit code $code after $( Format-CPSDuration $clock.Elapsed )" )
+
+        if ( $code -in @( 0, 3010, 1641 ) ) {
+            return @{ Success = $true; ExitCode = $code; TimedOut = $false; RebootNeeded = ( $code -in @( 3010, 1641 ) ) }
+        }
+        return @{ Success = $false; ExitCode = $code; TimedOut = $false; RebootNeeded = $false }
+
+    } catch {
+        Add-CPSInstallerLog -Path $LogPath -Lines @( "[CPS] Could not run it: $( $_.Exception.Message )" )
+        return @{ Success = $false; ExitCode = -1; TimedOut = $false; RebootNeeded = $false; Error = $_.Exception.Message }
     }
 }
 

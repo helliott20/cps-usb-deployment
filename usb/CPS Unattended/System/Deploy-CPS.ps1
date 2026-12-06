@@ -129,6 +129,33 @@ if ( -not ( Test-CPSAdmin ) ) {
 
 Initialize-CPSLog -LogDir $script:CPSConfigCache.LogDir
 
+# Per-app installer logs go in a folder named after this run's log.
+$script:CPSAppLogDir = $null
+if ( $script:CPSLogFile ) {
+    $script:CPSAppLogDir = Join-Path ( Split-Path -Parent $script:CPSLogFile ) `
+                                     ( [System.IO.Path]::GetFileNameWithoutExtension( $script:CPSLogFile ) )
+}
+
+$kitVersion = 'unknown'
+try { $kitVersion = ( Get-Content -LiteralPath ( Join-Path $here 'VERSION' ) -TotalCount 1 -ErrorAction Stop ).Trim() } catch { }
+$winVersion = ''
+try {
+    $os = Get-CimInstance -ClassName 'Win32_OperatingSystem' -ErrorAction Stop
+    $winVersion = "$( $os.Caption ) $( $os.Version )"
+} catch { }
+if ( $script:CPSLogFile ) {
+    try {
+        @(
+            "Mode:      $Mode$( if ( $WhatIf ) { ' (WhatIf - nothing is changed)' } )"
+            "Computer:  $env:COMPUTERNAME"
+            "Windows:   $winVersion"
+            "Kit:       $kitVersion, running from $here"
+            "Installer output for each app: $script:CPSAppLogDir"
+            ''
+        ) | Out-File -FilePath $script:CPSLogFile -Append -Encoding 'UTF8'
+    } catch { }
+}
+
 Write-Host ''
 Write-Host '  ================================================' -ForegroundColor 'Cyan'
 Write-Host '   CPS DEPLOYMENT' -ForegroundColor 'Cyan'
@@ -635,100 +662,37 @@ function Update-CPSAppFromInternet {
 # INSTALL ENGINE
 # ===========================================================================
 
-function Invoke-CPSInstaller {
+# Invoke-CPSInstaller lives in CPS-Tasks.ps1, so the kit's checks can run it.
+
+function Get-CPSAppLogPath {
     <#
-        Runs one installer and interprets its exit code.
-        0    = installed
-        3010 = installed, wants a reboot (perfectly fine, we reboot at the end)
-        1641 = installed and is rebooting
+        Where one app's installer output goes. Each run gets a folder named
+        after its main log, so the two sit side by side in C:\CPS\Logs:
+
+            Deploy_2026-12-06_22-01-13.log          the run, step by step
+            Deploy_2026-12-06_22-01-13\            one file per app
+                ArrayCalc.log                       what the installer printed
+                ArrayCalc.msi.log                   Windows Installer's own log
     #>
-    param(
-        [Parameter(Mandatory)] [string] $FilePath,
-        [string] $Arguments = '',
-        [int] $TimeoutMinutes = 30,
+    param( [Parameter(Mandatory)] [string] $Key, [string] $Suffix = '.log' )
 
-        # Where to run it FROM. Leave blank and it defaults to the folder the
-        # installer itself is in, which is what you almost always want.
-        #
-        # This matters for anything extracted from an archive. ArrayCalc unzips
-        # to a folder containing the installer plus its payload, and installers
-        # of that shape routinely look for their own files relative to the
-        # CURRENT DIRECTORY rather than to the executable. Without this,
-        # Start-Process inherits whatever directory PowerShell happened to be
-        # in - usually C:\Windows\System32 after elevation - and the installer
-        # launches, finds nothing, and fails in a way that is very hard to read
-        # from a log.
-        [string] $WorkingDirectory = ''
-    )
-
+    if ( -not $script:CPSAppLogDir ) { return '' }
     try {
-        # Deliberately NOT using -Wait.
-        #
-        # -Wait blocks forever. If an installer decides to show a dialog - and
-        # running one against an already-installed product opens the
-        # "Modify / Repair / Uninstall" maintenance window - the build stops
-        # dead until somebody notices and clicks it. Waiting with an explicit
-        # timeout and killing the process means a build can never hang.
-        $splat = @{
-            FilePath    = $FilePath
-            PassThru    = $true
-            WindowStyle = 'Hidden'
-            ErrorAction = 'Stop'
+        if ( -not ( Test-Path -LiteralPath $script:CPSAppLogDir ) ) {
+            New-Item -Path $script:CPSAppLogDir -ItemType 'Directory' -Force | Out-Null
         }
-        if ( -not [string]::IsNullOrWhiteSpace( $Arguments ) ) {
-            $splat.ArgumentList = $Arguments
-        }
-
-        # Default to the installer's own folder. Skipped for bare command names
-        # like 'msiexec.exe', which have no directory part - the caller passes
-        # -WorkingDirectory explicitly in that case.
-        $wd = $WorkingDirectory
-        if ( [string]::IsNullOrWhiteSpace( $wd ) ) {
-            $parent = Split-Path -Parent $FilePath
-            if ( $parent -and ( Test-Path -LiteralPath $parent -PathType 'Container' ) ) {
-                $wd = $parent
-            }
-        }
-        if ( $wd -and ( Test-Path -LiteralPath $wd -PathType 'Container' ) ) {
-            $splat.WorkingDirectory = $wd
-        }
-
-        $proc      = Start-Process @splat
-
-        # Reading .Handle is deliberate. Start-Process -PassThru without -Wait
-        # returns a Process object that has not retained the native handle, and
-        # once the process exits .ExitCode can come back $null - which this
-        # function would then read as a failed install. Touching .Handle keeps
-        # the handle open so the exit code survives.
-        $null = $proc.Handle
-
-        $timeoutMs = $TimeoutMinutes * 60 * 1000
-
-        if ( -not $proc.WaitForExit( $timeoutMs ) ) {
-            # Still running after the timeout. Almost always a dialog waiting
-            # for input. Kill it and report clearly rather than hanging.
-            try { $proc.Kill() } catch { }
-            Start-Sleep -Seconds 2
-            return @{
-                Success      = $false
-                ExitCode     = -2
-                TimedOut     = $true
-                RebootNeeded = $false
-                Error        = "Gave up after $TimeoutMinutes minutes - the installer was most likely waiting on a dialog."
-            }
-        }
-
-        $proc.Refresh()
-        $code = $proc.ExitCode
-
-        if ( $code -in @( 0, 3010, 1641 ) ) {
-            return @{ Success = $true; ExitCode = $code; TimedOut = $false; RebootNeeded = ( $code -in @( 3010, 1641 ) ) }
-        }
-        return @{ Success = $false; ExitCode = $code; TimedOut = $false; RebootNeeded = $false }
-
     } catch {
-        return @{ Success = $false; ExitCode = -1; TimedOut = $false; RebootNeeded = $false; Error = $_.Exception.Message }
+        return ''
     }
+    return ( Join-Path $script:CPSAppLogDir ( $Key + $Suffix ) )
+}
+
+function Get-CPSMsiLogArgs {
+    # msiexec's verbose log for this app, or nothing if there is nowhere to put it.
+    param( [Parameter(Mandatory)] [string] $Key )
+    $msiLog = Get-CPSAppLogPath -Key $Key -Suffix '.msi.log'
+    if ( $msiLog ) { return " /l*v `"$msiLog`"" }
+    return ''
 }
 
 
@@ -766,8 +730,21 @@ function Install-CPSApp {
         return @{ Key = $App.Key; Name = $name; Result = 'Would install'; Level = 'INFO' }
     }
 
-    Write-CPSLog "Installing $name ..." -Level 'INFO'
+    Write-CPSLog "Installing $name from $path" -Level 'INFO'
     $rebootNeeded = $false
+    $appLog = Get-CPSAppLogPath -Key $App.Key
+
+    # {LogDir} in a catalogue switch becomes a folder for that installer's own
+    # log files (ArrayCalc's bootstrapper takes /l <dir>).
+    $appLogFolder = $env:TEMP
+    if ( $script:CPSAppLogDir ) {
+        $candidate = Join-Path $script:CPSAppLogDir $App.Key
+        try {
+            if ( -not ( Test-Path -LiteralPath $candidate ) ) { New-Item -Path $candidate -ItemType 'Directory' -Force | Out-Null }
+            $appLogFolder = $candidate
+        } catch { }
+    }
+    $expandArgs = { param( [string] $Text ) if ( $null -eq $Text ) { return '' } $Text.Replace( '{LogDir}', $appLogFolder ) }
 
     switch ( $App.Install.Type ) {
 
@@ -775,11 +752,11 @@ function Install-CPSApp {
         'msi' {
             # Note: NOT called $args - that is a PowerShell automatic variable
             # and assigning to it inside a function causes odd behaviour.
-            $msiArgs = "/i `"$path`" $( $App.Install.Args )"
+            $msiArgs = "/i `"$path`" $( $App.Install.Args )$( Get-CPSMsiLogArgs -Key $App.Key )"
             # Run from the folder the MSI is in, so anything it references
             # alongside itself resolves.
             $r = Invoke-CPSInstaller -FilePath 'msiexec.exe' -Arguments $msiArgs `
-                                     -WorkingDirectory ( Split-Path -Parent $path )
+                                     -WorkingDirectory ( Split-Path -Parent $path ) -LogPath $appLog
             if ( $r.Success ) {
                 $rebootNeeded = $r.RebootNeeded
             } else {
@@ -790,7 +767,7 @@ function Install-CPSApp {
 
         # -------------------------------------------------------------------
         'exe' {
-            $r = Invoke-CPSInstaller -FilePath $path -Arguments $App.Install.Args
+            $r = Invoke-CPSInstaller -FilePath $path -Arguments ( & $expandArgs $App.Install.Args ) -LogPath $appLog
             if ( $r.Success ) {
                 $rebootNeeded = $r.RebootNeeded
             } else {
@@ -829,7 +806,7 @@ function Install-CPSApp {
                 }
 
                 Write-CPSLog "  attempt $n of $( $attempts.Count ): $trySwitch" -Level 'INFO'
-                $r = Invoke-CPSInstaller -FilePath $path -Arguments $trySwitch -TimeoutMinutes 15
+                $r = Invoke-CPSInstaller -FilePath $path -Arguments ( & $expandArgs $trySwitch ) -TimeoutMinutes 15 -LogPath $appLog
 
                 # Installers register themselves before the process fully exits,
                 # so give Windows a moment before looking.
@@ -895,11 +872,11 @@ function Install-CPSApp {
                 }
 
                 if ( $msi ) {
-                    $msiArgs = "/i `"$( $msi.FullName )`" $( $App.Install.Args )"
+                    $msiArgs = "/i `"$( $msi.FullName )`" $( $App.Install.Args )$( Get-CPSMsiLogArgs -Key $App.Key )"
                     # Run msiexec FROM the folder the MSI was extracted into, so
                     # an MSI that references .cab files beside it can find them.
                     $r = Invoke-CPSInstaller -FilePath 'msiexec.exe' -Arguments $msiArgs `
-                                             -WorkingDirectory $msi.DirectoryName
+                                             -WorkingDirectory $msi.DirectoryName -LogPath $appLog
                     if ( $r.Success ) {
                         $rebootNeeded = $r.RebootNeeded
                     } else {
@@ -996,7 +973,7 @@ function Install-CPSApp {
                     $installed = $false
                     foreach ( $sw in $switches ) {
                         Write-CPSLog "  trying: $sw" -Level 'INFO'
-                        $r = Invoke-CPSInstaller -FilePath $runPath -Arguments $sw -TimeoutMinutes 15
+                        $r = Invoke-CPSInstaller -FilePath $runPath -Arguments ( & $expandArgs $sw ) -TimeoutMinutes 15 -LogPath $appLog
                         Start-Sleep -Seconds 8
 
                         $appeared = $false
@@ -1118,6 +1095,12 @@ function Install-CPSOffice {
         Write-CPSLog 'No cached Office payload - downloading from Microsoft (this takes a while)' -Level 'WARN'
     }
 
+    # ODT writes its own logs (named after the computer) into this folder.
+    $officeLogDir = $( if ( $script:CPSAppLogDir ) { $script:CPSAppLogDir } else { 'C:\CPS\Logs' } )
+    if ( -not ( Test-Path -LiteralPath $officeLogDir ) ) {
+        try { New-Item -Path $officeLogDir -ItemType 'Directory' -Force | Out-Null } catch { $officeLogDir = 'C:\CPS\Logs' }
+    }
+
     $xml = @"
 <Configuration ID="CPS-Deploy">
   <Add OfficeClientEdition="$( $cfg.OfficeEdition )" Channel="$( $cfg.OfficeChannel )" AllowCdnFallback="TRUE"$sourceAttr>
@@ -1130,7 +1113,7 @@ $excludes    </Product>
   <Property Name="FORCEAPPSHUTDOWN" Value="TRUE" />
   <Property Name="SharedComputerLicensing" Value="0" />
   <Property Name="PinIconsToTaskbar" Value="FALSE" />
-  <Logging Level="Standard" Path="C:\CPS\Logs" />
+  <Logging Level="Standard" Path="$officeLogDir" />
 </Configuration>
 "@
 
@@ -1149,7 +1132,9 @@ $excludes    </Product>
     }
 
     Write-CPSLog 'Installing Microsoft 365 - this is the slow one, allow 10-25 minutes' -Level 'INFO'
-    $r = Invoke-CPSInstaller -FilePath $odt -Arguments "/configure `"$cfgPath`"" -TimeoutMinutes 90
+    if ( $script:CPSProgress ) { $script:CPSProgress.Status += '  (the slow one - allow 10-25 minutes)' }
+    $r = Invoke-CPSInstaller -FilePath $odt -Arguments "/configure `"$cfgPath`"" -TimeoutMinutes 90 `
+                             -LogPath ( Get-CPSAppLogPath -Key 'Office' )
 
     Start-Sleep -Seconds 3
     $confirmed = $false
@@ -1160,7 +1145,7 @@ $excludes    </Product>
         return @{ Key = 'Office'; Name = $name; Result = 'Installed - needs sign-in to activate'; Level = 'OK' }
     }
 
-    Write-CPSLog "Microsoft 365 did not install (exit code $( $r.ExitCode )). Check C:\CPS\Logs for the ODT log." -Level 'FAIL'
+    Write-CPSLog "Microsoft 365 did not install (exit code $( $r.ExitCode )). The Office Deployment Tool's own logs are in $officeLogDir." -Level 'FAIL'
     return @{ Key = 'Office'; Name = $name; Result = "Failed (code $( $r.ExitCode ))"; Level = 'FAIL' }
 }
 
@@ -1176,6 +1161,20 @@ $startTime   = Get-Date
 # Make sure C:\CPS exists before anything tries to log or record into it.
 if ( -not $WhatIf ) { New-CPSFolders }
 
+# Each app and each setting is one step. While a step runs, the details go to
+# the log file only and the progress bar says what is happening; when it ends
+# the console gets ONE line with the result and how long it took, plus any
+# warning or failure underneath it.
+function Get-CPSStepResult {
+    # Install-CPSApp returns a hashtable, but anything an installer helper or a
+    # PostInstall block lets slip into the pipeline comes back with it. Keep
+    # only the result itself.
+    param( $Output, [string] $Name )
+    $r = @( $Output | Where-Object { $_ -is [hashtable] -and $_.ContainsKey( 'Result' ) } ) | Select-Object -Last 1
+    if ( -not $r ) { $r = @{ Name = $Name; Result = 'No result reported - check the log'; Level = 'WARN' } }
+    return $r
+}
+
 # --- Software ---------------------------------------------------------------
 if ( $selectedAppKeys.Count -gt 0 ) {
     Write-Host ''
@@ -1186,15 +1185,46 @@ if ( $selectedAppKeys.Count -gt 0 ) {
     # The @() matters: with a single result the pipeline returns a bare object
     # rather than an array, and .Count then behaves inconsistently.
     $toInstall = @( $catalog | Where-Object { $selectedAppKeys -contains $_.Key } )
+    $total     = $toInstall.Count
 
     $n = 0
     foreach ( $app in $toInstall ) {
         $n++
-        Write-Progress -Id 1 -Activity 'Installing software' `
-                       -Status "$( $app.Name )  ($n of $( $toInstall.Count ))" `
-                       -PercentComplete ( 100 * $n / $toInstall.Count )
-        $results += Install-CPSApp -App $app
+        $counter = '{0}/{1}' -f $n, $total
+
+        # Percent is what is DONE, so the bar is not full while the last app
+        # is still installing.
+        $script:CPSProgress = @{
+            Id       = 1
+            Activity = 'Installing software'
+            Status   = "$counter  $( $app.Name )"
+            Percent  = [int] ( 100 * ( $n - 1 ) / $total )
+        }
+        Write-Progress -Id 1 -Activity 'Installing software' -Status $script:CPSProgress.Status `
+                       -PercentComplete $script:CPSProgress.Percent -CurrentOperation 'Starting'
+
+        Start-CPSStep -Label "$counter  $( $app.Name )"
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        try {
+            $res = Get-CPSStepResult -Output ( Install-CPSApp -App $app ) -Name $app.Name
+        } catch {
+            # Nothing in one app's install should be able to stop the rest.
+            Write-CPSLog "$( $app.Name ) - stopped with an error: $( $_.Exception.Message )" -Level 'FAIL'
+            $res = @{ Key = $app.Key; Name = $app.Name; Result = 'Stopped with an error - see the log'; Level = 'FAIL' }
+        }
+        $clock.Stop()
+        $res.Seconds = [int] $clock.Elapsed.TotalSeconds
+
+        $detail = ''
+        $appLogFile = Get-CPSAppLogPath -Key $app.Key
+        if ( $appLogFile -and ( Test-Path -LiteralPath $appLogFile ) ) { $detail = $appLogFile }
+        $res.Detail = $detail
+
+        Show-CPSStepLine -Counter $counter -Name $app.Name -Level $res.Level -Result $res.Result `
+                         -Elapsed $clock.Elapsed -DetailPath $detail
+        $results += $res
     }
+    $script:CPSProgress = $null
     Write-Progress -Id 1 -Activity 'Installing software' -Completed
 } else {
     Write-CPSLog 'No software selected' -Level 'INFO'
@@ -1207,22 +1237,46 @@ if ( $selectedTweakKeys.Count -gt 0 -and -not $WhatIf ) {
     Write-Host ''
 
     $toRun = @( $tweaks | Where-Object { $selectedTweakKeys -contains $_.Key } )
+    $total = $toRun.Count
 
     $n = 0
     foreach ( $t in $toRun ) {
         $n++
-        Write-Progress -Id 2 -Activity 'Applying settings' `
-                       -Status $t.Name -PercentComplete ( 100 * $n / $toRun.Count )
-        Write-Host ''
-        Write-CPSLog "== $( $t.Name ) ==" -Level 'INFO'
+        $counter = '{0}/{1}' -f $n, $total
+        $script:CPSProgress = @{
+            Id       = 2
+            Activity = 'Applying settings'
+            Status   = "$counter  $( $t.Name )"
+            Percent  = [int] ( 100 * ( $n - 1 ) / $total )
+        }
+        Write-Progress -Id 2 -Activity 'Applying settings' -Status $script:CPSProgress.Status `
+                       -PercentComplete $script:CPSProgress.Percent
+
+        Start-CPSStep -Label "$counter  $( $t.Name )"
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
         try {
-            & $t.Action
-            $tweakResults += @{ Name = $t.Name; Result = 'Applied'; Level = 'OK' }
+            # Out-Null: commands inside a setting that write to the pipeline
+            # would otherwise print straight onto the build screen.
+            & $t.Action | Out-Null
+            $res = @{ Name = $t.Name; Result = 'Applied'; Level = 'OK' }
         } catch {
             Write-CPSLog "$( $t.Name ) failed - $( $_.Exception.Message )" -Level 'FAIL'
-            $tweakResults += @{ Name = $t.Name; Result = "Failed: $( $_.Exception.Message )"; Level = 'FAIL' }
+            $res = @{ Name = $t.Name; Result = "Failed: $( $_.Exception.Message )"; Level = 'FAIL' }
         }
+        $clock.Stop()
+        $res.Seconds = [int] $clock.Elapsed.TotalSeconds
+
+        # A setting that "worked" but logged a warning on the way says so.
+        if ( $res.Level -eq 'OK' -and $script:CPSConsoleHeld -and
+             @( $script:CPSConsoleHeld | Where-Object { $_.Level -in @( 'WARN', 'FAIL' ) } ).Count -gt 0 ) {
+            $res.Level  = 'WARN'
+            $res.Result = 'Applied, with warnings'
+        }
+
+        Show-CPSStepLine -Counter $counter -Name $t.Name -Level $res.Level -Result $res.Result -Elapsed $clock.Elapsed
+        $tweakResults += $res
     }
+    $script:CPSProgress = $null
     Write-Progress -Id 2 -Activity 'Applying settings' -Completed
 }
 
@@ -1233,51 +1287,86 @@ if ( $selectedTweakKeys.Count -gt 0 -and -not $WhatIf ) {
 
 $elapsed = ( Get-Date ) - $startTime
 
-Write-Host ''
-Write-Host '  ================================================' -ForegroundColor 'Cyan'
-Write-Host '   DEPLOYMENT SUMMARY' -ForegroundColor 'Cyan'
-Write-Host '  ================================================' -ForegroundColor 'Cyan'
-Write-Host ''
-
 $ok      = @( $results | Where-Object { $_.Level -eq 'OK' } )
 $skipped = @( $results | Where-Object { $_.Level -eq 'SKIP' } )
 $warned  = @( $results | Where-Object { $_.Level -eq 'WARN' } )
 $failed  = @( $results | Where-Object { $_.Level -eq 'FAIL' } )
+$tweakProblems = @( $tweakResults | Where-Object { $_.Level -in @( 'WARN', 'FAIL' ) } )
+$attention     = @( $failed ) + @( $warned ) + @( $tweakProblems )
 
-foreach ( $r in $results ) {
-    $colour = switch ( $r.Level ) {
-        'OK'   { 'Green' }
-        'WARN' { 'Yellow' }
-        'FAIL' { 'Red' }
-        default { 'DarkGray' }
+# The same summary goes on screen and into the log, top and bottom.
+$summary = New-Object System.Collections.Generic.List[object]   # @{ Text; Colour }
+function Add-SummaryLine { param( [string] $Text = '', [string] $Colour = 'Gray' ) $summary.Add( @{ Text = $Text; Colour = $Colour } ) }
+
+$overall = $( if ( $failed.Count -gt 0 -or @( $tweakResults | Where-Object { $_.Level -eq 'FAIL' } ).Count -gt 0 ) { 'FINISHED WITH FAILURES' }
+              elseif ( $attention.Count -gt 0 ) { 'FINISHED WITH WARNINGS' }
+              else { 'FINISHED OK' } )
+$overallColour = $( switch -Wildcard ( $overall ) { '*FAILURES' { 'Red' } '*WARNINGS' { 'Yellow' } default { 'Green' } } )
+
+Add-SummaryLine '  ================================================' 'Cyan'
+Add-SummaryLine "   DEPLOYMENT SUMMARY - $overall" $overallColour
+Add-SummaryLine '  ================================================' 'Cyan'
+Add-SummaryLine ( '   {0}   {1}   mode {2}   kit {3}   took {4}' -f $env:COMPUTERNAME, ( Get-Date -Format 'yyyy-MM-dd HH:mm' ), $Mode, $kitVersion, ( Format-CPSDuration $elapsed ) ) 'DarkGray'
+Add-SummaryLine
+
+$colourOf = { param( $Level ) switch ( $Level ) { 'OK' { 'Green' } 'WARN' { 'Yellow' } 'FAIL' { 'Red' } default { 'DarkGray' } } }
+
+if ( $results.Count -gt 0 ) {
+    Add-SummaryLine '   SOFTWARE' 'Cyan'
+    foreach ( $r in $results ) {
+        $time = $( if ( $null -ne $r.Seconds ) { Format-CPSDuration ( [TimeSpan]::FromSeconds( $r.Seconds ) ) } else { '' } )
+        Add-SummaryLine ( '   {0,-4}  {1,-36} {2,6}  {3}' -f $r.Level, $r.Name, $time, $r.Result ) ( & $colourOf $r.Level )
     }
-    Write-Host ( '   {0,-38} {1}' -f $r.Name, $r.Result ) -ForegroundColor $colour
+    Add-SummaryLine
 }
-
 if ( $tweakResults.Count -gt 0 ) {
-    Write-Host ''
+    Add-SummaryLine '   SETTINGS' 'Cyan'
     foreach ( $r in $tweakResults ) {
-        $colour = $( if ( $r.Level -eq 'OK' ) { 'Green' } else { 'Red' } )
-        Write-Host ( '   {0,-38} {1}' -f $r.Name, $r.Result ) -ForegroundColor $colour
+        $time = Format-CPSDuration ( [TimeSpan]::FromSeconds( [int] $r.Seconds ) )
+        Add-SummaryLine ( '   {0,-4}  {1,-36} {2,6}  {3}' -f $r.Level, $r.Name, $time, $r.Result ) ( & $colourOf $r.Level )
     }
+    Add-SummaryLine
+}
+
+Add-SummaryLine ( '   Installed: {0}    Already there: {1}    Warnings: {2}    Failed: {3}' -f `
+    $ok.Count, $skipped.Count, ( $warned.Count + @( $tweakProblems | Where-Object { $_.Level -eq 'WARN' } ).Count ),
+    ( $failed.Count + @( $tweakProblems | Where-Object { $_.Level -eq 'FAIL' } ).Count ) ) 'White'
+Add-SummaryLine
+
+if ( $attention.Count -gt 0 ) {
+    Add-SummaryLine '   THESE NEED ATTENTION:' 'Red'
+    foreach ( $f in $attention ) {
+        Add-SummaryLine "     - $( $f.Name ): $( $f.Result )" ( & $colourOf $f.Level )
+        if ( $f.Detail ) { Add-SummaryLine "         installer output: $( $f.Detail )" 'DarkGray' }
+    }
+    Add-SummaryLine '     Search this log for the app''s name to see each step it took.' 'DarkGray'
+    Add-SummaryLine
+}
+
+Add-SummaryLine ( '   Log:             {0}' -f $script:CPSLogFile ) 'DarkGray'
+if ( $script:CPSAppLogDir -and ( Test-Path -LiteralPath $script:CPSAppLogDir ) ) {
+    Add-SummaryLine ( '   Installer logs:  {0}' -f $script:CPSAppLogDir ) 'DarkGray'
 }
 
 Write-Host ''
-Write-Host ( '   Installed: {0}    Skipped: {1}    Warnings: {2}    Failed: {3}' -f `
-    $ok.Count, $skipped.Count, $warned.Count, $failed.Count ) -ForegroundColor 'White'
-Write-Host ( '   Took {0:hh\:mm\:ss}' -f $elapsed ) -ForegroundColor 'DarkGray'
-Write-Host ( '   Log: {0}' -f $script:CPSLogFile ) -ForegroundColor 'DarkGray'
+foreach ( $l in $summary ) { Write-Host $l.Text -ForegroundColor $l.Colour }
 Write-Host ''
 
-if ( $failed.Count -gt 0 ) {
-    Write-Host '   THESE NEED ATTENTION:' -ForegroundColor 'Red'
-    foreach ( $f in $failed ) {
-        Write-Host "     - $( $f.Name ): $( $f.Result )" -ForegroundColor 'Red'
+# Into the log: at the END (where it was written) and at the TOP (where anyone
+# opening the file looks first). Written to a new file and swapped in, so a
+# failure part-way can never lose the log.
+if ( $script:CPSLogFile -and ( Test-Path -LiteralPath $script:CPSLogFile ) -and -not $WhatIf ) {
+    try {
+        $summaryText = ( @( $summary | ForEach-Object { $_.Text } ) -join "`r`n" )
+        $body        = [System.IO.File]::ReadAllText( $script:CPSLogFile )
+        $tmpLog      = $script:CPSLogFile + '.tmp'
+        $full        = $summaryText + "`r`n`r`n  ---- Full detail of the run follows ----`r`n`r`n" + $body.TrimEnd() + "`r`n`r`n" + $summaryText + "`r`n"
+        [System.IO.File]::WriteAllText( $tmpLog, $full, ( New-Object System.Text.UTF8Encoding( $true ) ) )
+        Move-Item -LiteralPath $tmpLog -Destination $script:CPSLogFile -Force
+    } catch {
+        try { $summary | ForEach-Object { $_.Text } | Out-File -FilePath $script:CPSLogFile -Append -Encoding 'UTF8' } catch { }
     }
-    Write-Host ''
 }
-
-Write-CPSLog "Finished. Installed $( $ok.Count ), skipped $( $skipped.Count ), failed $( $failed.Count )." -Level 'INFO'
 
 # Leave the window up long enough to be read if a human is standing there.
 #
