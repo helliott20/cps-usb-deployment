@@ -141,7 +141,9 @@ function Show-CPSStepLine {
     $logLines = @( ( '{0}  [{1,-4}]  RESULT: {2} - {3} ({4})' -f ( Get-Date -Format 'HH:mm:ss' ), $status, $Name, $Result, ( Format-CPSDuration $Elapsed ) ) )
 
     $held = @()
-    if ( $script:CPSConsoleHeld ) { $held = @( $script:CPSConsoleHeld ) }
+    # ToArray(), not @( ): Windows PowerShell 5.1 throws "Argument types do
+    # not match" on @( ) round a generic List.
+    if ( $null -ne $script:CPSConsoleHeld ) { $held = $script:CPSConsoleHeld.ToArray() }
     foreach ( $h in $held ) {
         $c = $( if ( $h.Level -eq 'FAIL' ) { 'Red' } else { 'Yellow' } )
         Write-Host ( '          ! {0}' -f $h.Message ) -ForegroundColor $c
