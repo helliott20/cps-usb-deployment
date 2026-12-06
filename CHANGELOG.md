@@ -7,14 +7,13 @@ Add each change under **Unreleased** as you make it. `tools/New-Release.ps1` tur
 
 ## [Unreleased]
 
-### Added
-- **Reset a CPS laptop for the next job** (menu option R). Clears the last job's files from the CPS and Client accounts, the recordings (after confirmation), the recycle bin, temp files and recent-file lists, then puts the CPS wallpaper, power, OBS, folder, firewall and AI settings back. Never signs out of Office, Dropbox or Chrome, and never touches Dropbox or OneDrive folders or anything behind a junction.
 
 ## [1.0.0] - 2026-12-06
 
 First version from this repository. The kit itself is the August 2026 version described in `docs/HANDOVER.md`.
 
 ### Added
+- **Reset a CPS laptop for the next job** (menu option R). Clears the last job's files from the CPS and Client accounts, the recordings (after confirmation), the recycle bin, temp files and recent-file lists, then puts the CPS wallpaper, power, OBS, folder, firewall and AI settings back. Never signs out of Office, Dropbox or Chrome, and never touches Dropbox or OneDrive folders or anything behind a junction.
 - **Self-update from GitHub.** Menu option 3 now fetches the latest released scripts before downloading software; new option 8 updates the scripts alone. Never touches the installers, the stick's settings or the answer file, refuses a release with a script that does not parse, and keeps the replaced files in a hidden `.previous-version` folder.
 - **Per-stick settings** in `System\CPS-Local.ps1`, edited through menu option 6. Holds the admin password and (for a private repository) the GitHub token. Never committed, never replaced by an update, copied along with the stick.
 - First-run prompt for the admin password on a stick with no settings yet.
