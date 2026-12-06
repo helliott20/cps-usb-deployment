@@ -190,3 +190,25 @@ function Set-CPSLocalSetting {
     $reread = Read-CPSLocalSettings $SystemDir
     return ( $reread.ContainsKey( $Key ) )
 }
+
+
+function Get-CPSHPModelList {
+    <#
+        The HPModels setting as a tidy list of @{ Id = '8DF7'; Name = '...' },
+        whether it was written as tables or as plain codes. Codes are HP's
+        4-character platform IDs, upper case, no duplicates.
+    #>
+    param( $Config )
+    $out  = @()
+    $seen = @{}
+    foreach ( $m in @( $Config.HPModels ) ) {
+        if ( $null -eq $m ) { continue }
+        $id = ''; $name = ''
+        if ( $m -is [System.Collections.IDictionary] ) { $id = "$( $m.Id )"; $name = "$( $m.Name )" } else { $id = "$m" }
+        $id = $id.Trim().ToUpperInvariant()
+        if ( $id -notmatch '^[0-9A-F]{4}$' -or $seen.ContainsKey( $id ) ) { continue }
+        $seen[$id] = $true
+        $out += [ordered] @{ Id = $id; Name = $name.Trim() }
+    }
+    return $out
+}

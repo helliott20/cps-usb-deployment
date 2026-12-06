@@ -413,6 +413,15 @@ if ( ( Get-Command 'Update-CPSHPIAOnStick' -ErrorAction SilentlyContinue ) -and
     Write-Item -Name $hp.Name -Message $hp.Result -Level $hp.Level
     $summary += $hp
 
+    # Wi-Fi and Ethernet drivers in $WinPEDriver$, so Windows Setup has Wi-Fi.
+    if ( Get-Command 'Update-CPSWinPENetworkDrivers' -ErrorAction SilentlyContinue ) {
+        $script:CPSConfigCache = $config
+        foreach ( $wd in @( Update-CPSWinPENetworkDrivers -Force:$Force ) ) {
+            Write-Item -Name $wd.Name -Message $wd.Result -Level $wd.Level
+            $summary += $wd
+        }
+    }
+
     $models = @( Get-ChildItem -LiteralPath ( Join-Path $script:HPDir 'SoftPaqs' ) -Directory -ErrorAction SilentlyContinue )
     if ( $models.Count -gt 0 ) {
         Write-Item -Name 'HP saved drivers' -Message "saved for $( $models.Count ) model(s): $( ( $models | ForEach-Object { $_.Name } ) -join ', ' )" -Level 'INFO'
