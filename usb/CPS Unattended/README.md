@@ -338,7 +338,7 @@ Each stick carries its own list of Wi-Fi networks, set in **`CPS MENU.cmd` optio
 
 ### HP laptops and drivers
 
-**Wi-Fi first.** A fresh Windows install on the ProBooks has no Wi-Fi driver. So the very first setting, **HP drivers from this stick (incl. Wi-Fi)**, installs HP's full driver pack for that model from the stick, with no internet needed. Menu option 3 keeps the packs on the stick (`Software\HP\DriverPacks\`), for the models listed in `HPDriverPackPlatforms` - only the ProBook 4 G1ah 14 (`8DF7`) to start with. Each pack is about 1.2 GB to download and a few GB on the stick. If you buy a different model, add its platform ID (the build log prints it) and run option 3.
+**Wi-Fi first.** A fresh Windows install on the ProBooks has no Wi-Fi driver. HP Image Assistant saves every driver it downloads on the stick (`Software\HP\SoftPaqs\<model>\`), so the very first setting, **HP drivers saved on this stick (incl. Wi-Fi)**, installs those when a build starts with no internet, and the Wi-Fi step after it can then connect. **The first build of each model has nothing saved yet**, so give that one a network cable or a phone's USB tethering. Every build after that, from this stick and its copies, gets Wi-Fi by itself.
 
 On an HP, the **HP drivers (HP Image Assistant)** setting (straight after Wi-Fi), runs HP's own driver tool silently and installs the drivers HP recommend for that exact model. It does nothing on any other make. It exists because a plain Windows install on some HP models gets sound that only works after you open the Windows Sound dialog; HP's audio drivers fix that.
 

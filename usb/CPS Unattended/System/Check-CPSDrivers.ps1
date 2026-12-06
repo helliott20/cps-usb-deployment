@@ -104,12 +104,12 @@ if ( -not $hw.IsHP ) {
 # 0. NO INTERNET? THE WI-FI DRIVER MAY BE MISSING
 # ===========================================================================
 # HPIA needs the internet. A freshly installed ProBook has no Wi-Fi driver, so
-# put the driver pack from the stick on first, then join the stick's Wi-Fi.
+# put on any drivers saved on the stick first, then join the stick's Wi-Fi.
 $testTimeout = 5
 if ( $script:CPSConfigCache.OnlineTestTimeoutSeconds ) { $testTimeout = [int] $script:CPSConfigCache.OnlineTestTimeoutSeconds }
 if ( -not ( Test-CPSInternet -TimeoutSeconds $testTimeout ) ) {
     Write-CPSLog 'No internet. Installing the drivers from this stick first, in case the Wi-Fi driver is missing...' -Level 'INFO'
-    try { Install-CPSHPDriverPack } catch { Write-CPSLog "$( $_.Exception.Message )" -Level 'WARN' }
+    try { Install-CPSHPCachedDrivers -EvenIfOnline } catch { Write-CPSLog "$( $_.Exception.Message )" -Level 'WARN' }
     try { Install-CPSWifiNetworks } catch { Write-CPSLog "Wi-Fi: $( $_.Exception.Message )" -Level 'WARN' }
     if ( -not ( Test-CPSInternet -TimeoutSeconds $testTimeout ) ) {
         Write-CPSLog 'Still no internet. Plug in a network cable or a phone (USB tethering) and try again.' -Level 'FAIL'

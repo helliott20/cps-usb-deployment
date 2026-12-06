@@ -8,7 +8,7 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 ## [Unreleased]
 
 ### Added
-- **HP driver packs on the stick, so builds get Wi-Fi with no internet.** A fresh Windows install on the ProBook 4 G1ah has no Wi-Fi driver. Menu option 3 now keeps HP's full driver pack for each model in the new `HPDriverPackPlatforms` setting (default: the ProBook 4 G1ah 14, platform `8DF7`) unpacked on the stick, and a new first system setting, "HP drivers from this stick (incl. Wi-Fi)", installs it with pnputil before the Wi-Fi and HP Image Assistant steps. Menu option D installs it too when the laptop has no internet.
+- **Builds get Wi-Fi with no internet on HP models built before.** A fresh Windows install on the ProBook 4 G1ah has no Wi-Fi driver. A new first system setting, "HP drivers saved on this stick (incl. Wi-Fi)", installs the drivers HP Image Assistant saved on the stick during an earlier build of the same model, before the Wi-Fi step, when there is no internet. Menu option D does the same. The first build of each model still needs a cable or phone tethering.
 
 ## [1.1.0] - 2026-12-06
 

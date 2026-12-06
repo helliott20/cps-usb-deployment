@@ -174,19 +174,6 @@ $CPSConfig = @{
     # cached usually takes 5-20 minutes.
     HPDriversTimeoutMinutes = 45
 
-    # HP models whose full driver pack menu option 3 keeps on the stick, so a
-    # build can install every driver - Wi-Fi included - with no internet.
-    # Without it a fresh Windows install on these laptops has no Wi-Fi driver
-    # and cannot get online at all. Each pack is about 1.2 GB to download and
-    # a few GB on the stick, so list only the models CPS actually owns.
-    #
-    # The value is HP's 4-character platform ID. The build log prints it
-    # ("platform 8DF7"), or run this on the laptop:
-    #     (Get-CimInstance Win32_BaseBoard).Product
-    HPDriverPackPlatforms = @(
-        '8DF7'      # HP ProBook 4 G1ah 14 inch
-    )
-
 
     # =======================================================================
     # PATHS ON THE DEPLOYED MACHINE

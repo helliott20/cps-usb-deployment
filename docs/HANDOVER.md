@@ -110,7 +110,7 @@ CPS laptops are **HP ProBook 4 G1ah 14** (AMD). On a clean Windows install the s
 - HPIA needs internet, so this step is the one exception to offline builds. With no internet it fails visibly in the summary rather than silently.
 - SoftPaqs are cached on the stick per HP platform ID, so stick clones carry them.
 - HPIA supports HP business models only; consumer HPs get Windows Update drivers instead (exit code 4096).
-- **Offline driver packs (Dec 2026).** A fresh Windows 11 install on the ProBook 4 G1ah has **no Wi-Fi driver**, so it could not get online for HPIA at all. Menu option 3 now downloads HP's INF driver pack for each platform in `HPDriverPackPlatforms` (default `8DF7`, the ProBook 4 G1ah 14) from HP's driver pack catalogue, checks its SHA256 and unpacks it to `Software\HP\DriverPacks\<platform>\`. The first system setting of a build, "HP drivers from this stick", installs it with `pnputil /add-driver /subdirs /install` before the Wi-Fi step. Option D does the same when it finds no internet.
+- **Wi-Fi with no internet (Dec 2026).** A fresh Windows 11 install on the ProBook 4 G1ah has **no Wi-Fi driver**. HPIA's SoftPaqs are cached per platform on the stick; the first system setting of a build, when offline, unpacks those and installs them with `pnputil /add-driver /subdirs /install` before the Wi-Fi step. Harry chose this over keeping HP's 1.2 GB driver pack on the stick (briefly added, then removed): the first build of each model needs a cable or phone tethering.
 - Not done: putting the network drivers in `$WinPEDriver$` at the stick root so Windows Setup itself has Wi-Fi. Not needed while Wi-Fi is first used at first logon.
 
 ## Decisions worth not re-litigating

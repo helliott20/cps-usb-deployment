@@ -486,207 +486,82 @@ function Write-CPSHPIAReport {
 
 
 # ===========================================================================
-# HP DRIVER PACKS - OFFLINE DRIVERS, INCLUDING WI-FI
+# DRIVERS ALREADY SAVED ON THE STICK - OFFLINE, INCLUDING WI-FI
 # ===========================================================================
-# HPIA needs the internet, but a fresh Windows install on a ProBook 4 G1ah has
-# no Wi-Fi driver, so it cannot get online to fetch one. HP publish a "driver
-# pack" per model: every driver for it, as plain INF files. Menu option 3
-# downloads the pack for each model in HPDriverPackPlatforms and unpacks it
-# onto the stick; the first step of a build installs it with pnputil, with no
-# internet needed. Wi-Fi then works, and HPIA tops up anything newer.
+# A fresh Windows install on a ProBook 4 G1ah has no Wi-Fi driver, and HPIA
+# needs the internet, so the first build of a model has to be online some
+# other way (network cable, or a phone's USB tethering). That build's HPIA
+# run saves every driver it downloads on the stick, in
+# Software\HP\SoftPaqs\<platform>\.
 #
-# Packs are big (about 1.2 GB download, a few GB unpacked), so only the models
-# listed are fetched. A model is identified by HP's 4-character platform ID,
-# which the build log prints ("platform 8DF7").
+# From then on, a build that starts with no internet installs those saved
+# drivers first - Wi-Fi included - straight from the stick. The Wi-Fi step
+# then connects and HPIA runs as normal.
 
-$script:HPDriverPackCatalogUrl = 'https://hpia.hpcloud.hp.com/downloads/driverpackcatalog/HPClientDriverPackCatalog.cab'
-$script:HPDriverPackDir        = Join-Path $script:HPDir 'DriverPacks'
-
-
-function Get-CPSHPDriverPackInfo {
+function Install-CPSHPCachedDrivers {
     <#
         .SYNOPSIS
-        Looks up the newest Windows 11 driver pack for one HP platform ID in
-        HP's driver pack catalogue. Returns @{ Id; Name; Url; Size; SHA256; OS }
-        or $null.
+        The "HP drivers saved on this stick" tick box. Unpacks each SoftPaq
+        HPIA saved for this model and installs its drivers with pnputil.
+        Only does anything when there is no internet (with internet, HPIA
+        installs them a step later anyway).
     #>
     [CmdletBinding()]
-    param(
-        [Parameter(Mandatory)] [xml] $Catalog,
-        [Parameter(Mandatory)] [string] $PlatformId
-    )
-
-    $root  = $Catalog.SelectSingleNode( '//HPClientDriverPackCatalog' )
-    $want  = $PlatformId.Trim().ToUpperInvariant()
-    $packs = @( $root.ProductOSDriverPackList.ProductOSDriverPack | Where-Object {
-                    $_.Architecture -eq '64-bit' -and
-                    $_.OSName -like 'Windows 11*' -and
-                    ( @( "$( $_.SystemId )".Split( ',' ) | ForEach-Object { $_.Trim().ToUpperInvariant() } ) -contains $want )
-                } )
-    if ( $packs.Count -eq 0 ) { return $null }
-
-    # "Windows 11 64-bit, 25H2" - the release names sort correctly as text.
-    $best = $packs | Sort-Object -Property 'OSName' -Descending | Select-Object -First 1
-    $sp = @( $root.SoftPaqList.SoftPaq | Where-Object { $_.Id -eq $best.SoftPaqId } ) | Select-Object -First 1
-    if ( -not $sp ) { return $null }
-
-    return @{
-        Id     = "$( $sp.Id )"
-        Name   = "$( $sp.Name )"
-        Url    = "$( $sp.Url )"
-        Size   = [long] $sp.Size
-        SHA256 = "$( $sp.SHA256 )"
-        OS     = "$( $best.OSName )"
-        Model  = "$( $best.SystemName )"
-    }
-}
-
-
-function Get-CPSHPDriverPackCatalog {
-    <# Downloads and unpacks HP's driver pack catalogue. Returns [xml] or throws. #>
-    $tmp = Join-Path $env:TEMP ( 'cps-hpdp-' + [guid]::NewGuid().ToString( 'N' ) )
-    [void] [System.IO.Directory]::CreateDirectory( $tmp )
-    try {
-        $cab = Join-Path $tmp 'catalog.cab'
-        Invoke-WebRequest -Uri $script:HPDriverPackCatalogUrl -OutFile $cab -UseBasicParsing -TimeoutSec 120 -ErrorAction Stop
-        $null = & expand.exe "$cab" '-F:*' "$tmp" 2>&1
-        $xmlFile = Get-ChildItem -LiteralPath $tmp -Filter '*.xml' -File | Select-Object -First 1
-        if ( -not $xmlFile ) { throw 'the catalogue did not unpack' }
-        $xml = New-Object System.Xml.XmlDocument
-        $xml.Load( $xmlFile.FullName )
-        return $xml
-    } finally {
-        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
-    }
-}
-
-
-function Update-CPSHPDriverPacksOnStick {
-    <#
-        .SYNOPSIS
-        STAGE 1 (menu option 3). Makes sure Software\HP\DriverPacks\<platform>\
-        holds the current driver pack for every platform in
-        HPDriverPackPlatforms. Returns summary hashtables for the report.
-    #>
-    [CmdletBinding()]
-    param(
-        [string[]] $Platforms = @(),
-        [switch] $Force
-    )
-
-    $out = @()
-    $Platforms = @( $Platforms | Where-Object { $_ } | ForEach-Object { "$_".Trim().ToUpperInvariant() } | Sort-Object -Unique )
-    if ( $Platforms.Count -eq 0 ) { return $out }
-
-    try {
-        $catalog = Get-CPSHPDriverPackCatalog
-    } catch {
-        return @( @{ Name = 'HP driver packs'; Result = "could not get HP's list - $( $_.Exception.Message )"; Level = 'WARN' } )
-    }
-
-    foreach ( $plat in $Platforms ) {
-        $label = "HP driver pack $plat"
-        $info  = Get-CPSHPDriverPackInfo -Catalog $catalog -PlatformId $plat
-        if ( -not $info ) {
-            $out += @{ Name = $label; Result = 'HP have no Windows 11 driver pack for this model'; Level = 'WARN' }
-            continue
-        }
-
-        $dest   = Join-Path $script:HPDriverPackDir $plat
-        $marker = Join-Path $dest 'cps-driverpack.json'
-        if ( -not $Force -and ( Test-Path -LiteralPath $marker ) ) {
-            try {
-                $have = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
-                if ( $have.Id -eq $info.Id ) {
-                    $out += @{ Name = $label; Result = "already current ($( $info.Id ), $( $info.OS ))"; Level = 'SKIP' }
-                    continue
-                }
-            } catch { }
-        }
-
-        Write-Host "     $label - $( $info.Name ), $( Format-CPSBytes $info.Size ). This takes a while." -ForegroundColor 'Gray'
-
-        # Download to the PC's own disk first, check it, then unpack onto the stick.
-        $exe = Join-Path $env:TEMP "$( $info.Id ).exe"
-        $r = Save-CPSDownload -Url $info.Url -Destination $exe -DisplayName $info.Name
-        if ( -not $r.Success ) {
-            $out += @{ Name = $label; Result = "download failed - $( $r.Error )"; Level = 'WARN' }
-            continue
-        }
-        if ( $info.SHA256 ) {
-            $hash = ( Get-FileHash -LiteralPath $exe -Algorithm 'SHA256' ).Hash
-            if ( $hash -ne $info.SHA256 ) {
-                Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
-                $out += @{ Name = $label; Result = 'download was corrupt (checksum did not match) - try again'; Level = 'WARN' }
-                continue
-            }
-        }
-
-        $partial = "$dest.partial"
-        if ( Test-Path -LiteralPath $partial ) { Remove-Item -LiteralPath $partial -Recurse -Force -ErrorAction SilentlyContinue }
-        Write-Host '     Unpacking onto the stick...' -ForegroundColor 'Gray'
-        $p = Start-Process -FilePath $exe -ArgumentList @( '/s', '/e', '/f', "`"$partial`"" ) -PassThru -WindowStyle 'Hidden'
-        $null = $p.Handle
-        if ( -not $p.WaitForExit( 60 * 60 * 1000 ) ) { try { $p.Kill() } catch { } }
-        Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
-
-        $infs = @( Get-ChildItem -LiteralPath $partial -Filter '*.inf' -File -Recurse -ErrorAction SilentlyContinue )
-        if ( $infs.Count -eq 0 ) {
-            Remove-Item -LiteralPath $partial -Recurse -Force -ErrorAction SilentlyContinue
-            $out += @{ Name = $label; Result = 'could not unpack it (is the stick full?)'; Level = 'WARN' }
-            continue
-        }
-
-        @{ Id = $info.Id; Name = $info.Name; Model = $info.Model; OS = $info.OS; Fetched = ( Get-Date -Format 'yyyy-MM-dd' ) } |
-            ConvertTo-Json | Set-Content -LiteralPath ( Join-Path $partial 'cps-driverpack.json' ) -Encoding 'UTF8'
-
-        if ( Test-Path -LiteralPath $dest ) { Remove-Item -LiteralPath $dest -Recurse -Force -ErrorAction SilentlyContinue }
-        Rename-Item -LiteralPath $partial -NewName ( Split-Path -Leaf $dest )
-        $out += @{ Name = $label; Result = "cached $( $info.Id ) ($( $info.OS ), $( $infs.Count ) drivers)"; Level = 'OK' }
-    }
-    return $out
-}
-
-
-function Install-CPSHPDriverPack {
-    <#
-        .SYNOPSIS
-        The "HP drivers from this stick" tick box. Installs this model's
-        driver pack from the stick with pnputil. Needs no internet - this is
-        what gets Wi-Fi working on a fresh build.
-    #>
-    [CmdletBinding()]
-    param()
+    param( [switch] $EvenIfOnline )
 
     $hw = Get-CPSHardwareInfo
     if ( -not $hw.IsHP ) {
         Write-CPSLog "Not an HP ($( $hw.Manufacturer ) $( $hw.Model )) - nothing to do" -Level 'SKIP'
         return
     }
-    Write-CPSLog "This laptop: $( $hw.Model ) (platform $( $hw.PlatformId ))" -Level 'INFO'
 
-    $dir = $null
-    if ( $hw.PlatformId ) { $dir = Join-Path $script:HPDriverPackDir $hw.PlatformId.ToUpperInvariant() }
-    if ( -not $dir -or -not ( Test-Path -LiteralPath $dir ) ) {
-        Write-CPSLog "No driver pack for platform $( $hw.PlatformId ) on this stick - Wi-Fi may not work until HP drivers are installed online" -Level 'WARN'
-        Write-CPSLog "  to fix: add '$( $hw.PlatformId )' to HPDriverPackPlatforms (CPS-Config.ps1) and run menu option 3" -Level 'INFO'
+    if ( -not $EvenIfOnline ) {
+        $testTimeout = 5
+        if ( $script:CPSConfigCache -and $script:CPSConfigCache.OnlineTestTimeoutSeconds ) { $testTimeout = [int] $script:CPSConfigCache.OnlineTestTimeoutSeconds }
+        if ( Test-CPSInternet -TimeoutSeconds $testTimeout ) {
+            Write-CPSLog 'Already online - HP Image Assistant will install the drivers in a moment' -Level 'SKIP'
+            return
+        }
+    }
+
+    $cache = $null
+    if ( $hw.PlatformId ) { $cache = Join-Path $script:HPDir "SoftPaqs\$( $hw.PlatformId )" }
+    $paqs = @()
+    if ( $cache -and ( Test-Path -LiteralPath $cache ) ) {
+        $paqs = @( Get-ChildItem -LiteralPath $cache -Filter 'sp*.exe' -File -ErrorAction SilentlyContinue )
+    }
+    if ( $paqs.Count -eq 0 ) {
+        Write-CPSLog "No drivers saved on this stick for $( $hw.Model ) (platform $( $hw.PlatformId )) yet" -Level 'WARN'
+        Write-CPSLog '  if Wi-Fi does not work: connect a network cable or a phone (USB tethering) for this build.' -Level 'INFO'
+        Write-CPSLog '  HP Image Assistant then saves the drivers on the stick, and the next build of this model will not need it.' -Level 'INFO'
         return
     }
 
-    $label = Split-Path -Leaf $dir
-    $marker = Join-Path $dir 'cps-driverpack.json'
-    if ( Test-Path -LiteralPath $marker ) {
-        try { $m = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json; $label = "$( $m.Name ) ($( $m.Id ))" } catch { }
+    Write-CPSLog "Installing $( $paqs.Count ) driver package(s) saved on the stick for $( $hw.Model ). A few minutes..." -Level 'INFO'
+    $work = Join-Path $env:ProgramData 'CPS\HPIA\Offline'
+    if ( Test-Path -LiteralPath $work ) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+    [void] [System.IO.Directory]::CreateDirectory( $work )
+
+    # Unpack them all, then install every driver in one pnputil pass.
+    foreach ( $sp in $paqs ) {
+        $dest = Join-Path $work $sp.BaseName
+        $p = Start-Process -FilePath $sp.FullName -ArgumentList @( '/s', '/e', '/f', "`"$dest`"" ) -PassThru -WindowStyle 'Hidden'
+        if ( -not $p.WaitForExit( 300000 ) ) { try { $p.Kill() } catch { } }
     }
-    Write-CPSLog "Installing $label from the stick. A few minutes..." -Level 'INFO'
+    $infCount = @( Get-ChildItem -LiteralPath $work -Filter '*.inf' -File -Recurse -ErrorAction SilentlyContinue ).Count
+    if ( $infCount -eq 0 ) {
+        Write-CPSLog 'The saved packages held no drivers that can be installed this way' -Level 'WARN'
+        Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+        return
+    }
 
     $log = Join-Path $env:TEMP 'cps-pnputil.log'
-    $p = Start-Process -FilePath 'pnputil.exe' -ArgumentList @( '/add-driver', "`"$dir\*.inf`"", '/subdirs', '/install' ) `
+    $p = Start-Process -FilePath 'pnputil.exe' -ArgumentList @( '/add-driver', "`"$work\*.inf`"", '/subdirs', '/install' ) `
                        -PassThru -WindowStyle 'Hidden' -RedirectStandardOutput $log
     $null = $p.Handle
     if ( -not $p.WaitForExit( 30 * 60 * 1000 ) ) {
         try { $p.Kill() } catch { }
-        throw 'installing the driver pack took over 30 minutes and was stopped'
+        Write-CPSLog 'Installing the saved drivers took over 30 minutes and was stopped' -Level 'WARN'
     }
     $code = $p.ExitCode
 
@@ -698,18 +573,20 @@ function Install-CPSHPDriverPack {
 
     # 0 done, 3010 done but restart needed, 259 nothing new to install.
     switch ( $code ) {
-        0       { Write-CPSLog 'Driver pack installed' -Level 'OK' }
-        3010    { Write-CPSLog 'Driver pack installed - a restart is needed to finish' -Level 'OK' }
-        259     { Write-CPSLog 'This laptop already had every driver in the pack' -Level 'OK' }
+        0       { Write-CPSLog 'Saved drivers installed' -Level 'OK' }
+        3010    { Write-CPSLog 'Saved drivers installed - a restart is needed to finish' -Level 'OK' }
+        259     { Write-CPSLog 'This laptop already had every saved driver' -Level 'OK' }
         default { Write-CPSLog "pnputil finished with code $code - some drivers may not have gone on (see C:\Windows\INF\setupapi.dev.log)" -Level 'WARN' }
     }
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 
     # Give a newly installed Wi-Fi adapter a moment to appear before the
     # Wi-Fi step looks for it.
     for ( $i = 0; $i -lt 10; $i++ ) {
         if ( Get-Command 'Test-CPSWifiAvailable' -ErrorAction SilentlyContinue ) {
-            if ( Test-CPSWifiAvailable ) { Write-CPSLog 'Wi-Fi adapter is working' -Level 'OK'; break }
+            if ( Test-CPSWifiAvailable ) { Write-CPSLog 'Wi-Fi adapter is working' -Level 'OK'; return }
         }
         Start-Sleep -Seconds 2
     }
+    Write-CPSLog 'Still no Wi-Fi adapter - the saved drivers did not include one for this laptop' -Level 'WARN'
 }
