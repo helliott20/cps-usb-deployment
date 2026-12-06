@@ -7,6 +7,9 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+### Fixed
+- **Wi-Fi drivers for setup: "the driver list did not unpack".** Option 3 now tries three ways to unpack HP's driver list for each model (expand.exe, extrac32.exe, then Windows' own cab view), and if all fail it says what each one reported.
+
 ## [1.2.0] - 2026-12-06
 
 ### Added

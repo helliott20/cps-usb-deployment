@@ -622,6 +622,63 @@ function Get-CPSStickRoot {
 }
 
 
+function Expand-CPSCabXml {
+    <#
+        .SYNOPSIS
+        Unpacks a .cab and returns the XML file inside it. HP's lists are LZX
+        cabs; expand.exe usually does it, with extrac32.exe and Windows'
+        own cab folder view as fall-backs. Throws, with what each one said,
+        if none of them works.
+    #>
+    param( [string] $Cab, [string] $Destination )
+
+    $tried = @()
+    $sys   = Join-Path $env:SystemRoot 'System32'
+    $find  = { Get-ChildItem -LiteralPath $Destination -Filter '*.xml' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1 }
+
+    $size = 0
+    try { $size = ( Get-Item -LiteralPath $Cab -ErrorAction Stop ).Length } catch { }
+    $head = ''
+    try { $b = [System.IO.File]::ReadAllBytes( $Cab ); $head = [System.Text.Encoding]::ASCII.GetString( $b, 0, [Math]::Min( 4, $b.Length ) ) } catch { }
+    if ( $head -ne 'MSCF' ) { throw "the driver list downloaded is not a cab ($size bytes)" }
+
+    # 1. expand.exe
+    [void] [System.IO.Directory]::CreateDirectory( $Destination )
+    try {
+        $out = & ( Join-Path $sys 'expand.exe' ) $Cab '-F:*' $Destination 2>&1 | Out-String
+        $f = & $find
+        if ( $f ) { return $f }
+        $tried += "expand.exe (exit $LASTEXITCODE): $( ( $out -replace '\s+', ' ' ).Trim() )"
+    } catch { $tried += "expand.exe: $( $_.Exception.Message )" }
+
+    # 2. extrac32.exe
+    try {
+        $out = & ( Join-Path $sys 'extrac32.exe' ) '/Y' '/E' '/L' $Destination $Cab 2>&1 | Out-String
+        $f = & $find
+        if ( $f ) { return $f }
+        $tried += "extrac32.exe (exit $LASTEXITCODE)"
+    } catch { $tried += "extrac32.exe: $( $_.Exception.Message )" }
+
+    # 3. Explorer's cab view
+    try {
+        $shell = New-Object -ComObject 'Shell.Application'
+        $src = $shell.NameSpace( $Cab )
+        $dst = $shell.NameSpace( $Destination )
+        if ( $src -and $dst ) {
+            $dst.CopyHere( $src.Items(), 0x614 )
+            for ( $i = 0; $i -lt 30; $i++ ) {
+                $f = & $find
+                if ( $f ) { return $f }
+                Start-Sleep -Seconds 1
+            }
+        }
+        $tried += 'Shell.Application: no file'
+    } catch { $tried += "Shell.Application: $( $_.Exception.Message )" }
+
+    throw "the driver list did not unpack ($size bytes; $( $tried -join ' | ' ))"
+}
+
+
 function Get-CPSHPNetworkSoftPaqs {
     <#
         .SYNOPSIS
@@ -648,9 +705,7 @@ function Get-CPSHPNetworkSoftPaqs {
         }
         if ( -not $got ) { throw "HP have no Windows 11 driver list for model $PlatformId" }
 
-        $null = & expand.exe "$cab" '-F:*' "$tmp" 2>&1
-        $xmlFile = Get-ChildItem -LiteralPath $tmp -Filter '*.xml' -File | Select-Object -First 1
-        if ( -not $xmlFile ) { throw 'the driver list did not unpack' }
+        $xmlFile = Expand-CPSCabXml -Cab $cab -Destination ( Join-Path $tmp 'x' )
         $xml = New-Object System.Xml.XmlDocument
         $xml.Load( $xmlFile.FullName )
 
