@@ -9,6 +9,7 @@ Add each change under **Unreleased** as you make it. `tools/New-Release.ps1` tur
 
 ### Added
 - **Menu option D: check the drivers on an HP laptop.** For a laptop that is already set up. Asks HP Image Assistant what is missing or out of date, lists it with any device that has no working driver, and asks before installing. Logs to `C:\CPS\Logs\Drivers_<date>.log`.
+- **Make a new stick from start to finish** (`Make a CPS stick.cmd` at the stick's root, or new menu option 9). Lists only USB disks (never the PC's own drives or the stick it runs from, nothing under 32 GB or over 256 GB), wipes nothing until you type ERASE and re-checks the disk first. Keeps the Windows installer if the stick already has one; otherwise writes Windows 11 from an ISO already on the PC, or downloads it from Microsoft (opening Microsoft's page if a scripted download is refused). Wiped sticks get a 2 GB FAT32 boot partition and an NTFS partition for everything else, so files over 4 GB are fine and the stick stays writable. Then copies the kit and updates it to the latest release, copies the settings, answer file and installers from the source stick (or asks), and runs option 3 and option 4.
 - **HP drivers via HP Image Assistant.** New first system setting, "HP drivers (HP Image Assistant)", on by default for CPS builds and off for sub-hires. On an HP laptop it runs HPIA silently for the Drivers category only, keeps the downloaded driver packs on the stick per model (`Software\HP\SoftPaqs\<platform id>\`), restarts the Windows audio services afterwards, and logs every driver installed, any device still without a working driver, and the sound drivers with versions. Does nothing on other makes. Consumer HP models HPIA does not support fall back to drivers from Windows Update. Fixes the HP ProBook 4 G1ah sound that only worked after opening the Sound dialog (its AMD audio co-processor, Fortemedia and Realtek drivers come from HP's audio SoftPaq).
 - Menu option 3 keeps HP Image Assistant itself current on the stick (`Software\HP\HPIA\`).
 - New settings `HPDrivers`, `HPDriversCategory` and `HPDriversTimeoutMinutes`.
@@ -16,6 +17,7 @@ Add each change under **Unreleased** as you make it. `tools/New-Release.ps1` tur
 - **Settings window for menu option 6** (and a new stick's first run). Tabs for Wi-Fi networks (add, edit, remove, reorder, switch off), the admin password and GitHub token, and the common build options (zero touch, picker countdown, HP drivers, online top-up, release or test updates). Only settings that were changed are saved. Falls back to the text menu if the window cannot open (`Setup-CPSStick.ps1 -Console`).
 
 ### Changed
+- The self-update also keeps `Make a CPS stick.cmd` at the stick's root up to date, adding it to sticks that have `Start CPS.cmd` there.
 - Cleaning a laptop (option 2) removes every Wi-Fi network the kit added, not just `CPS Wi-Fi Network`.
 - `CPS-Local.ps1` is edited with PowerShell's own parser, so a setting written over several lines by hand is replaced whole, and the file is only written if the result still loads. Curly quotes in a password are now escaped too.
 

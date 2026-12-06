@@ -88,6 +88,7 @@ To change settings, use **`CPS MENU.cmd` option 6**. To look inside, turn on **V
 | `Reset-CPSLaptop.ps1` | Resets a CPS laptop for the next job (option R). |
 | `CPS-DefaultApps.xml` | Makes Chrome the default browser. Read the comment inside before changing it. |
 | `Test-CPSUSB.ps1`, `Test-CPSNetwork.ps1` | The two checkers behind menu options 4 and 5. |
+| `New-CPSStick.ps1` | Makes a new stick from this one (option 9, or `Make a CPS stick.cmd` at the root of the stick). |
 | `Run-*.cmd` | Old direct entry points. Superseded by the menu; kept so nothing referencing them breaks. |
 
 The answer-file scripts, the handover notes and the developer docs live in the GitHub repository rather than on the stick.
@@ -97,6 +98,14 @@ There is also a **hidden `Deploy-CPS.ps1` at the top level**. It is a short forw
 Put the whole `CPS Unattended` folder in the root of the USB stick, alongside the Windows install files.
 
 > **Copying the folder?** Turn on **View > Show > Hidden items** in File Explorer first. With hidden items off, Explorer leaves `System\` behind and you get a folder that looks complete and does nothing. `CPS MENU.cmd` checks for this and tells you if it happened.
+
+---
+
+## Making another stick
+
+Plug a 32 GB or bigger USB stick into a Windows PC with this stick, open **`CPS MENU.cmd`** and choose **option 9** (or double-click **`Make a CPS stick.cmd`** at the root of this stick). It writes the Windows 11 installer, the latest scripts, this stick's settings and answer file and its software onto the new stick, then runs the check. You pick the new stick from a list and nothing is wiped until you type **ERASE**. If the new stick already has Windows on it, it can keep it.
+
+A stick made this way has a small **CPS-BOOT** drive as well as the main **CPS** drive. CPS-BOOT only starts the Windows installer: leave it alone. Everything else, including this menu, is on CPS. Use option 9 rather than copying in File Explorer, which leaves the boot drive behind.
 
 ---
 
