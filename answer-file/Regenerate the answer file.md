@@ -125,6 +125,16 @@ Put it at the **root of the USB stick** — the same level as `sources\`, `boot\
 
 Overwrite the existing one.
 
+### 9b. Update the kit's template
+
+So new sticks get the new answer file too, make the password-free template from it and commit it:
+
+```
+powershell -ExecutionPolicy Bypass -File tools\New-AnswerTemplate.ps1 -Path E:\autounattend.xml
+powershell -ExecutionPolicy Bypass -File tools\Test-Kit.ps1
+git add "usb/CPS Unattended/System/autounattend.template.xml"
+```
+
 ### 10. Verify before you trust it
 
 Run `CPS MENU.cmd` → option **4** from the USB. It checks the answer file is at the drive root and still contains the deployment hook.

@@ -7,6 +7,9 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+### Added
+- **The answer file can be made, not just copied.** The kit can carry a password-free template of `autounattend.xml` (`System\autounattend.template.xml`, made with `tools\New-AnswerTemplate.ps1`). With no answer file to copy, `Make a CPS stick.cmd` fills it in with the new stick's admin password and Wi-Fi key from its settings, opening the settings window if either is missing. Without a template it looks for an answer file saved on the PC before asking, and saves a template to the Desktop from the one it uses.
+
 ## [1.0.0] - 2026-12-06
 
 First version from this repository. The kit itself is the August 2026 version described in `docs/HANDOVER.md`.

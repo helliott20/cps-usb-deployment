@@ -14,7 +14,10 @@
       4. Copies the CPS kit, then brings it up to the latest release.
       5. Copies this stick's settings (admin password, Wi-Fi networks, token)
          and autounattend.xml from the stick it is running from, from another
-         CPS stick that is plugged in, or asks for them.
+         CPS stick that is plugged in, or asks for the settings. With no
+         answer file to copy, it makes one from the kit's password-free
+         template (System\autounattend.template.xml, see CPS-AnswerFile.ps1)
+         using the new stick's password and Wi-Fi key.
       6. Copies the installers across from this stick if it has them, then
          runs the software update (menu option 3) and the stick check
          (option 4).
@@ -103,6 +106,9 @@ try { Start-Transcript -LiteralPath $logFile -ErrorAction 'Stop' | Out-Null } ca
 
 if ( Test-Path -LiteralPath ( Join-Path $systemDir 'CPS-Download.ps1' ) ) {
     . ( Join-Path $systemDir 'CPS-Download.ps1' )
+}
+if ( Test-Path -LiteralPath ( Join-Path $systemDir 'CPS-AnswerFile.ps1' ) ) {
+    . ( Join-Path $systemDir 'CPS-AnswerFile.ps1' )
 }
 
 
@@ -642,6 +648,123 @@ function Select-CPSAnswerFile {
 }
 
 
+function Save-CPSTemplateIfMissing {
+    <#
+        If this kit has no answer-file template yet, saves one (no secrets)
+        made from the real answer file just copied, so it can be added to the
+        kit and future sticks can be made without an answer file to hand.
+    #>
+    param( [string] $AnswerPath )
+    if ( Test-Path -LiteralPath ( Join-Path $systemDir 'autounattend.template.xml' ) ) { return }
+    if ( -not ( Get-Command 'ConvertTo-CPSAnswerTemplate' -ErrorAction 'SilentlyContinue' ) ) { return }
+    try {
+        $template = ConvertTo-CPSAnswerTemplate ( [System.IO.File]::ReadAllText( $AnswerPath ) )
+        $out = Join-Path ( Get-KnownFolder 'Desktop' $env:USERPROFILE ) 'autounattend.template.xml'
+        [System.IO.File]::WriteAllText( $out, $template, ( New-Object System.Text.UTF8Encoding( $false ) ) )
+        Write-Say "Also saved a copy with the password and Wi-Fi key taken out: $out" 'DarkGray'
+        Write-Say 'Send it to Harry: once it is in the kit, sticks can be made without an answer file.' 'DarkGray'
+    } catch {
+        Write-Say "(Could not make a password-free template: $( $_.Exception.Message ))" 'DarkGray'
+    }
+}
+
+function Find-CPSAnswerFilesOnPC {
+    <# Answer files saved on this PC, newest first. #>
+    $folders = @()
+    foreach ( $f in @( ( Get-KnownFolder 'Downloads' ( Join-Path $env:USERPROFILE 'Downloads' ) ),
+                       ( Get-KnownFolder 'Desktop'   ( Join-Path $env:USERPROFILE 'Desktop' ) ),
+                       ( Get-KnownFolder 'Personal'  ( Join-Path $env:USERPROFILE 'Documents' ) ) ) ) {
+        $folders += $f
+        $folders += ( Join-Path $f 'CPS Unattended' )
+    }
+    $found = @()
+    foreach ( $folder in $folders ) {
+        foreach ( $name in @( 'autounattend.xml', 'latest-unattended.xml' ) ) {
+            $p = Join-Path $folder $name
+            if ( Test-Path -LiteralPath $p ) { $found += Get-Item -LiteralPath $p }
+        }
+    }
+    return @( $found | Sort-Object 'FullName' -Unique | Sort-Object 'LastWriteTime' -Descending )
+}
+
+function Write-CPSAnswerFile {
+    <#
+        Puts autounattend.xml on the new stick when there was no other stick
+        to copy it from: made from the kit's template with this stick's own
+        password and Wi-Fi key, or one saved on this PC, or one chosen by hand.
+    #>
+    param( [string] $SystemDir, [string] $Destination )
+
+    $template = Join-Path $SystemDir 'autounattend.template.xml'
+    $helpers  = Join-Path $SystemDir 'CPS-AnswerFile.ps1'
+    if ( ( Test-Path -LiteralPath $template ) -and ( Test-Path -LiteralPath $helpers ) ) {
+        . $helpers
+        $text  = [System.IO.File]::ReadAllText( $template )
+        $needs = @( Get-CPSTemplateNeeds $text )
+        for ( $attempt = 1; $attempt -le 2; $attempt++ ) {
+            $config   = & ( Join-Path $SystemDir 'CPS-Config.ps1' )
+            $password = [string] $config.AdminAccountPassword
+            $wifiName = Get-CPSTemplateWifiName $text
+            $wifiKey  = $null
+            foreach ( $net in @( $config.WifiNetworks ) ) {
+                if ( $net -and $net.Name -eq $wifiName -and $net.Password ) { $wifiKey = [string] $net.Password; break }
+            }
+            $missing = @()
+            if ( $needs -contains 'CPS_ADMIN_PASSWORD' -and -not $password ) { $missing += 'the admin password (Passwords tab)' }
+            if ( $needs -contains 'CPS_WIFI_KEY' -and -not $wifiKey ) { $missing += "the Wi-Fi network ""$wifiName"" with its password (Wi-Fi networks tab)" }
+            if ( -not $missing ) {
+                try {
+                    $answer = ConvertFrom-CPSAnswerTemplate -Template $text -AdminPassword $password -WifiKey $wifiKey
+                    [System.IO.File]::WriteAllText( $Destination, $answer, ( New-Object System.Text.UTF8Encoding( $false ) ) )
+                    Write-Say 'Answer file made from the kit''s template, with this stick''s password and Wi-Fi.' 'Green'
+                    return
+                } catch {
+                    Write-Say "Could not make the answer file from the template: $( $_.Exception.Message )" 'Yellow'
+                    break
+                }
+            }
+            if ( $attempt -eq 1 ) {
+                Write-Say "To make the answer file, the settings need $( $missing -join ' and ' )." 'Yellow'
+                Write-Say 'The settings window opens now - add them and Save.' 'Yellow'
+                & powershell.exe -NoProfile -ExecutionPolicy 'Bypass' -STA -File ( Join-Path $SystemDir 'Setup-CPSStick.ps1' )
+            } else {
+                Write-Say "Still missing $( $missing -join ' and ' )." 'Yellow'
+            }
+        }
+    }
+
+    # No template (or it could not be filled in): one saved on this PC?
+    foreach ( $f in Find-CPSAnswerFilesOnPC ) {
+        if ( -not ( Test-CPSAnswerFile $f.FullName ) ) { continue }
+        if ( Read-YesNo ( 'Use the answer file {0} (saved {1:d MMM yyyy})?' -f $f.FullName, $f.LastWriteTime ) ) {
+            Copy-Item -LiteralPath $f.FullName -Destination $Destination -Force
+            & attrib.exe -R $Destination 2>&1 | Out-Null
+            Write-Say 'Answer file copied to the stick.' 'Green'
+            Save-CPSTemplateIfMissing $Destination
+            return
+        }
+    }
+
+    while ( $true ) {
+        Write-Say 'Choose the answer file (autounattend.xml) in the window that opens. It is at the' 'Yellow'
+        Write-Say 'root of any working CPS stick. Without it Windows asks every setup question.' 'Yellow'
+        $picked = Select-CPSAnswerFile
+        if ( -not $picked ) {
+            Write-Say 'Skipped. Put autounattend.xml at the root of the CPS drive before using the stick.' 'Yellow'
+            return
+        }
+        if ( Test-CPSAnswerFile $picked ) {
+            Copy-Item -LiteralPath $picked -Destination $Destination -Force
+            & attrib.exe -R $Destination 2>&1 | Out-Null
+            Write-Say 'Answer file copied to the stick.' 'Green'
+            Save-CPSTemplateIfMissing $Destination
+            return
+        }
+        Write-Say "$picked is not a Windows answer file." 'Red'
+    }
+}
+
+
 # ===========================================================================
 # START
 # ===========================================================================
@@ -830,6 +953,7 @@ try {
     }
 
     $newAnswer = Join-Path $target 'autounattend.xml'
+    $answerPending = $false
     if ( Test-Path -LiteralPath $newAnswer ) {
         Write-Say 'Answer file: keeping the one already on the stick.' 'Green'
     } else {
@@ -849,21 +973,15 @@ try {
             $label = $( if ( $c -eq $keptAnswer ) { 'the one that was on this stick before the wipe' } else { $c } )
             if ( $candidates.Count -eq 1 -or ( Read-YesNo "Use the answer file $label ?" ) ) { $answerFrom = $c; break }
         }
-        while ( -not $answerFrom ) {
-            Write-Say 'No answer file (autounattend.xml) found to copy. Without it Windows' 'Yellow'
-            Write-Say 'asks every setup question by hand. Choose it in the window that opens.' 'Yellow'
-            $picked = Select-CPSAnswerFile
-            if ( -not $picked ) {
-                Write-Say 'Skipped. Put autounattend.xml at the root of the CPS drive before using the stick.' 'Yellow'
-                break
-            }
-            if ( Test-CPSAnswerFile $picked ) { $answerFrom = $picked }
-            else { Write-Say "$picked is not a Windows answer file." 'Red' }
-        }
         if ( $answerFrom ) {
             Copy-Item -LiteralPath $answerFrom -Destination $newAnswer -Force
             & attrib.exe -R $newAnswer 2>&1 | Out-Null
             Write-Say 'Answer file copied to the stick.' 'Green'
+            Save-CPSTemplateIfMissing $newAnswer
+        } else {
+            # Made from the template once the settings are in, below.
+            $answerPending = $true
+            Write-Say 'Answer file: no other stick to copy it from - it is made in step 6.' 'DarkGray'
         }
     }
 } finally {
@@ -888,6 +1006,11 @@ if ( Test-Path -LiteralPath $updater ) {
 if ( -not $settingsDone ) {
     Write-Step '6. Settings for the new stick'
     & powershell.exe -NoProfile -ExecutionPolicy 'Bypass' -STA -File ( Join-Path $newSystem 'Setup-CPSStick.ps1' ) -FirstRun
+}
+
+if ( $answerPending ) {
+    Write-Step '6. Answer file'
+    Write-CPSAnswerFile -SystemDir $newSystem -Destination $newAnswer
 }
 
 
