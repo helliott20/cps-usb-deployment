@@ -7,6 +7,8 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-06
+
 ### Fixed
 - **Installs no longer overlap, and the progress bar names the right app.** Some installers (d&b ArrayCalc's bootstrapper) hand over to a second copy of themselves or to Windows Installer and exit straight away. The build used to move on at that point, so the bar said "Microsoft 365 Apps (12 of 12)" while ArrayCalc was still installing, and two MSI installs at once can fail with code 1618. Each install now waits for its whole family of installer processes and for Windows Installer to go idle. The bar counts finished apps, and shows what is running and for how long.
 - **Installer output stays off the screen.** Text an installer prints (ArrayCalc's `[Info] [eventlog/msi]` lines) now goes to `C:\CPS\Logs\Deploy_<date>\<App>.log`, with the command and the exit code; MSI installs also get a full `<App>.msi.log`, and Microsoft 365's logs go in the same folder.
