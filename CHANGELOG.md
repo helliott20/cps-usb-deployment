@@ -7,6 +7,9 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+### Fixed
+- **HP sound that only starts after opening the Sound panel, again.** HP's drivers alone did not fix it. The HP drivers step now also sets up "CPS - wake sound" (`C:\CPS\Wake-CPSSound.ps1`), which at every logon sets the default playback device and opens each speaker's level meter, as the Sound panel does, and at the first logon opens and closes the Sound panel itself. It logs what it found to `C:\CPS\Logs\Sound.log`. Menu option D sets it up on a laptop that is already built.
+
 ## [1.2.2] - 2026-12-06
 
 ### Fixed

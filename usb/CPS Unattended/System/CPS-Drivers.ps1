@@ -237,6 +237,36 @@ function Write-CPSDriverHealth {
 }
 
 
+function Install-CPSSoundWake {
+    <#
+        .SYNOPSIS
+        Works around the "no sound until you open the Sound panel" bug.
+        Copies Wake-CPSSound.ps1 to C:\CPS, runs it now and sets it to run
+        at every logon. See that script for what it does.
+    #>
+    $src = Join-Path $PSScriptRoot 'Wake-CPSSound.ps1'
+    $dst = 'C:\CPS\Wake-CPSSound.ps1'
+    $ps  = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if ( -not ( Test-Path -LiteralPath $src ) ) { Write-CPSLog 'Wake-CPSSound.ps1 is missing from the stick' -Level 'WARN'; return }
+    try {
+        [void] [System.IO.Directory]::CreateDirectory( 'C:\CPS\Logs' )
+        Copy-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop
+
+        $action = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dst`""
+        $trigger = New-ScheduledTaskTrigger -AtLogOn
+        $trigger.Delay = 'PT15S'
+        $principal = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel 'Limited'   # whoever logs on
+        $settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ( New-TimeSpan -Minutes 2 )
+        Register-ScheduledTask -TaskName 'CPS - wake sound' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
+        Write-CPSLog 'Sound fix: "CPS - wake sound" runs at every logon (log: C:\CPS\Logs\Sound.log)' -Level 'OK'
+    } catch {
+        Write-CPSLog "Sound fix could not be set up - $( $_.Exception.Message )" -Level 'WARN'
+    }
+    # Now as well, without the Sound panel: it opens once at the first logon.
+    try { & $ps -NoProfile -ExecutionPolicy Bypass -File $dst -NoPanel | Out-Null } catch { }
+}
+
+
 function Reset-CPSAudioServices {
     <#
         .SYNOPSIS
@@ -443,7 +473,7 @@ function Install-CPSHPDrivers {
         Install-CPSWindowsUpdateDrivers -ListOnly:$ListOnly
     }
 
-    if ( -not $ListOnly ) { Reset-CPSAudioServices }
+    if ( -not $ListOnly ) { Reset-CPSAudioServices; Install-CPSSoundWake }
     Write-CPSDriverHealth
     Write-CPSLog "Full HP Image Assistant report and log: $report" -Level 'INFO'
 
