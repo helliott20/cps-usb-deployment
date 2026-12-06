@@ -561,6 +561,22 @@ function Get-CPSTweakCatalog {
 
     $tweaks = @()
 
+    # FIRST. A fresh Windows install on the ProBooks has no Wi-Fi driver, so
+    # nothing that needs the internet can work until this has run.
+    $tweaks += @{
+        Key     = 'HPDriverPack'
+        Name    = 'HP drivers from this stick (incl. Wi-Fi)'
+        Default = $true
+        SubHire = $false   # not our laptop - the hire company manage its drivers
+        Notes   = 'HP laptops only; skipped on anything else. Installs every driver for this model from the driver pack on the USB stick, with no internet needed - including the Wi-Fi driver, which a fresh Windows install on the ProBooks does not have. Menu option 3 puts the packs on the stick for the models listed in HPDriverPackPlatforms.'
+        Action  = {
+            if ( -not ( Get-Command 'Install-CPSHPDriverPack' -ErrorAction SilentlyContinue ) ) {
+                throw 'CPS-Drivers.ps1 is out of date on this stick - run menu option 8 to update it'
+            }
+            Install-CPSHPDriverPack
+        }
+    }
+
     # Before HP drivers, which needs the internet.
     $tweaks += @{
         Key     = 'Wifi'
