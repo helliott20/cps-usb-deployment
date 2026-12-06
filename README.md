@@ -15,6 +15,7 @@ Everything is Windows PowerShell 5.1 and plain `cmd`, so it runs on a stock Wind
 ```
 usb/                          What goes on the stick, exactly as laid out there
 ├── Start CPS.cmd             Optional launcher for the drive root
+├── Make a CPS stick.cmd      Makes a new stick from start to finish
 └── CPS Unattended/
     ├── CPS MENU.cmd          The only thing anyone opens
     ├── README.md             The guide for people using the stick
@@ -25,6 +26,7 @@ usb/                          What goes on the stick, exactly as laid out there
         ├── CPS-Config.ps1    Default settings for every stick
         ├── CPS-AppCatalog.ps1  The apps and settings tasks - add apps here
         ├── Update-CPSKit.ps1 Self-update from GitHub releases
+        ├── New-CPSStick.ps1  Makes a new stick (behind Make a CPS stick.cmd and option 9)
         └── ...
 answer-file/                  The two hook scripts and the (redacted) generator URL
 docs/HANDOVER.md              Design history, decisions and known issues - read this first
@@ -48,7 +50,7 @@ CPS MENU.cmd  ->  option 3 "UPDATE this stick"
 
 - Only the kit's own files are replaced. **`Software\`, `System\CPS-Local.ps1` and `autounattend.xml` are never touched.**
 - No internet or no GitHub: it says so and carries on with what's on the stick.
-- Sticks are made by copying a working stick. Everything (scripts, version, settings) lives on the stick, so copies work immediately and update independently.
+- New sticks are made with **Make a CPS stick.cmd** (or menu option 9), which copies a working stick's settings, answer file and installers. Everything (scripts, version, settings) lives on the stick, so copies work immediately and update independently.
 
 ### Settings and secrets
 
@@ -109,13 +111,23 @@ Versions follow `MAJOR.MINOR.PATCH`: patch for fixes, minor for additions, major
 
 ## Making a stick from scratch
 
-1. Put Windows 11 install media on the stick (Media Creation Tool or Rufus).
-2. Download `CPS-Unattended-x.y.z.zip` from the latest [release](../../releases/latest) and unzip it onto the root of the stick. **If the stick already has a `CPS Unattended` folder, copy into it - never replace it**, or the installers in `Software\` are lost.
-3. Put `autounattend.xml` at the root of the stick (generate it as described in `answer-file/`).
-4. Open `CPS Unattended\CPS MENU.cmd`. The first time, a settings window opens: set the admin password on the **Passwords** tab and add the Wi-Fi networks on the **Wi-Fi networks** tab, then **Save**. (Option 6 opens the same window later.) Then choose **3** to fill the stick.
-5. Choose **4** to check the stick is ready.
+**The easy way:** plug a 32 GB or bigger USB stick into a Windows PC and run **`Make a CPS stick.cmd`**:
 
-Or just copy a stick that is already working, with **View → Show → Hidden items** turned on.
+- **From a working CPS stick** (or choose **option 9** in its menu): the new stick gets that stick's settings (admin password, Wi-Fi networks, token), its `autounattend.xml` and its installers, so nothing has to be typed or downloaded twice.
+- **With no stick to hand:** download `CPS-Unattended-x.y.z.zip` from the latest [release](../../releases/latest), unzip it anywhere on the PC and run `Make a CPS stick.cmd` from there. It asks for the answer file and opens the settings window.
+
+It then:
+
+1. Lists the USB disks. The PC's own drives, the stick it is running from, sticks under 32 GB and disks over 256 GB (backup drives) are never offered. Nothing is wiped until you type **ERASE**, and it re-checks it is the same stick just before.
+2. If the stick **already has the Windows installer**, offers to keep it and only add or update the CPS files (the default - nothing is deleted).
+3. Otherwise writes Windows 11 from an ISO on the PC (Downloads, Desktop, Documents, or next to the kit) or, if there is none, downloads it from Microsoft into Downloads (via [Fido](https://github.com/pbatard/Fido); if Microsoft refuses a scripted download, it opens Microsoft's download page and picks the ISO up from Downloads).
+4. Copies the CPS kit, then updates it to the latest release.
+5. Copies the settings and answer file (from the stick it runs from, from the stick being wiped, or from another CPS stick plugged in), or asks for them.
+6. Copies the installers across if the source stick has them, then runs **option 3** and the **option 4** check.
+
+A wiped stick gets two partitions: **CPS-BOOT** (2 GB, FAT32), which starts the Windows installer on any UEFI PC with Secure Boot on, and **CPS** (NTFS, the rest), which holds the full Windows installer, the kit, the installers and `autounattend.xml`. NTFS because `install.wim` and some installers are over FAT32's 4 GB limit; the answer file's Windows PE script finds `sources\install.wim` on any drive letter. A File Explorer copy of a stick does not include the boot partition, so make copies with the script.
+
+**By hand,** if you need to: put Windows 11 install media on the stick (Media Creation Tool or Rufus), unzip the release onto its root (**copy into an existing `CPS Unattended` folder, never replace it**, or the installers in `Software\` are lost), put `autounattend.xml` at the root, open `CPS MENU.cmd` (the first time, a settings window asks for the admin password and Wi-Fi networks), then choose **3** and **4**.
 
 ---
 

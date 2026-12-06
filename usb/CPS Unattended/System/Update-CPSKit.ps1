@@ -519,18 +519,22 @@ foreach ( $file in $files ) {
     }
 }
 
-# The launcher at the drive root, if this stick uses one.
-$newStart = Join-Path ( Split-Path -Parent $newKit ) 'Start CPS.cmd'
-$oldStart = Join-Path $usbRoot 'Start CPS.cmd'
-if ( ( Test-Path -LiteralPath $newStart ) -and ( Test-Path -LiteralPath $oldStart ) ) {
+# The launchers at the drive root, if this stick uses that layout (it has
+# Start CPS.cmd there). "Make a CPS stick.cmd" is added to sticks that do not
+# have it yet.
+$hasRootLayout = Test-Path -LiteralPath ( Join-Path $usbRoot 'Start CPS.cmd' )
+foreach ( $launcher in @( 'Start CPS.cmd', 'Make a CPS stick.cmd' ) ) {
+    $newStart = Join-Path ( Split-Path -Parent $newKit ) $launcher
+    $oldStart = Join-Path $usbRoot $launcher
+    if ( -not $hasRootLayout -or -not ( Test-Path -LiteralPath $newStart ) ) { continue }
     try {
         Repair-CPSLineEndings $newStart
-        if ( ( Get-CPSHash $newStart ) -ne ( Get-CPSHash $oldStart ) ) {
-            Copy-CPSFile -Source $newStart -Destination $oldStart -Relative '..\Start CPS.cmd'
+        if ( -not ( Test-Path -LiteralPath $oldStart ) -or ( ( Get-CPSHash $newStart ) -ne ( Get-CPSHash $oldStart ) ) ) {
+            Copy-CPSFile -Source $newStart -Destination $oldStart -Relative "..\$launcher"
             $changed++
         }
     } catch {
-        $failed += "Start CPS.cmd ($( $_.Exception.Message ))"
+        $failed += "$launcher ($( $_.Exception.Message ))"
     }
 }
 
