@@ -80,7 +80,7 @@ $secretPatterns = [ordered] @{
     'admin password in a settings file'   = "AdminAccountPassword\s*=\s*'[^']+'"
     'GitHub token in a settings file'     = "GitHubToken\s*=\s*'[^']+'"
     'GitHub token'                        = '(ghp_|github_pat_|gho_|ghs_)[A-Za-z0-9_]{20,}'
-    'password in a schneegans URL'        = 'AccountPassword\d=(?!CHANGE_ME|&)[^&\s]+'
+    'password in a schneegans URL'        = 'AccountPassword\d=(?!CHANGE_ME)[A-Za-z0-9%._~!*()-]+'
     'Wi-Fi key in a WLAN profile'         = 'keyMaterial(>|%3E|&gt;)(?!CHANGE_ME)[^<%&\s.]+'
     'password in an answer file'          = '<Password>\s*<Value>[^<]+</Value>'
 }

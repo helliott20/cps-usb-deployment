@@ -90,14 +90,22 @@ function Set-CPSLocalSetting {
     $text = [System.IO.File]::ReadAllText( $path )
     $line = "    $Key = $literal"
 
+    # Only look inside the settings table itself. The comment block above it
+    # shows example lines (ZeroTouch = $true) that must not be "updated".
+    $tableStart = [regex]::Match( $text, '(?m)^[ \t]*@\{' )
+    if ( -not $tableStart.Success ) { return $false }
+    $head = $text.Substring( 0, $tableStart.Index )
+    $body = $text.Substring( $tableStart.Index )
+
     # An existing, uncommented line for this key.
     $pattern = '(?m)^[ \t]*' + [regex]::Escape( $Key ) + '[ \t]*=.*$'
     $regex   = New-Object System.Text.RegularExpressions.Regex( $pattern )
 
-    if ( $regex.IsMatch( $text ) ) {
+    if ( $regex.IsMatch( $body ) ) {
         # A MatchEvaluator, not a replacement string: a password containing
         # $1 or $& would otherwise be interpreted as a regex substitution.
-        $text = $regex.Replace( $text, [System.Text.RegularExpressions.MatchEvaluator] ( { param( $m ) $line }.GetNewClosure() ), 1 )
+        $body = $regex.Replace( $body, [System.Text.RegularExpressions.MatchEvaluator] ( { param( $m ) $line }.GetNewClosure() ), 1 )
+        $text = $head + $body
     } else {
         $close = $text.LastIndexOf( '}' )
         if ( $close -lt 0 ) { return $false }
