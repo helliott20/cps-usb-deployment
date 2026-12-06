@@ -734,6 +734,18 @@ function Install-CPSApp {
     $rebootNeeded = $false
     $appLog = Get-CPSAppLogPath -Key $App.Key
 
+    # {LogDir} in a catalogue switch becomes a folder for that installer's own
+    # log files (ArrayCalc's bootstrapper takes /l <dir>).
+    $appLogFolder = $env:TEMP
+    if ( $script:CPSAppLogDir ) {
+        $candidate = Join-Path $script:CPSAppLogDir $App.Key
+        try {
+            if ( -not ( Test-Path -LiteralPath $candidate ) ) { New-Item -Path $candidate -ItemType 'Directory' -Force | Out-Null }
+            $appLogFolder = $candidate
+        } catch { }
+    }
+    $expandArgs = { param( [string] $Text ) if ( $null -eq $Text ) { return '' } $Text.Replace( '{LogDir}', $appLogFolder ) }
+
     switch ( $App.Install.Type ) {
 
         # -------------------------------------------------------------------
@@ -755,7 +767,7 @@ function Install-CPSApp {
 
         # -------------------------------------------------------------------
         'exe' {
-            $r = Invoke-CPSInstaller -FilePath $path -Arguments $App.Install.Args -LogPath $appLog
+            $r = Invoke-CPSInstaller -FilePath $path -Arguments ( & $expandArgs $App.Install.Args ) -LogPath $appLog
             if ( $r.Success ) {
                 $rebootNeeded = $r.RebootNeeded
             } else {
@@ -794,7 +806,7 @@ function Install-CPSApp {
                 }
 
                 Write-CPSLog "  attempt $n of $( $attempts.Count ): $trySwitch" -Level 'INFO'
-                $r = Invoke-CPSInstaller -FilePath $path -Arguments $trySwitch -TimeoutMinutes 15 -LogPath $appLog
+                $r = Invoke-CPSInstaller -FilePath $path -Arguments ( & $expandArgs $trySwitch ) -TimeoutMinutes 15 -LogPath $appLog
 
                 # Installers register themselves before the process fully exits,
                 # so give Windows a moment before looking.
@@ -961,7 +973,7 @@ function Install-CPSApp {
                     $installed = $false
                     foreach ( $sw in $switches ) {
                         Write-CPSLog "  trying: $sw" -Level 'INFO'
-                        $r = Invoke-CPSInstaller -FilePath $runPath -Arguments $sw -TimeoutMinutes 15 -LogPath $appLog
+                        $r = Invoke-CPSInstaller -FilePath $runPath -Arguments ( & $expandArgs $sw ) -TimeoutMinutes 15 -LogPath $appLog
                         Start-Sleep -Seconds 8
 
                         $appeared = $false

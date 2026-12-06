@@ -349,6 +349,8 @@ using System.Runtime.InteropServices;
 using System.Threading;
 public static class FakeSetup {
     [DllImport("kernel32.dll")] static extern bool AttachConsole(int pid);
+    [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
     public static int Main(string[] args) {
         string mode = args.Length > 0 ? args[0] : "";
         if (mode == "relaunch") {
@@ -357,7 +359,14 @@ public static class FakeSetup {
             Process.Start(psi);
             return 0;
         }
-        AttachConsole(-1);
+        if (mode == "stdout") {
+            Console.Out.WriteLine("[Info] plain output");
+            Console.Out.Flush();
+            return 0;
+        }
+        bool attached = AttachConsole(-1);
+        IntPtr w = GetConsoleWindow();
+        if (mode == "/q") { File.WriteAllText(args[1], "attached=" + attached + " visible=" + (w != IntPtr.Zero && IsWindowVisible(w))); }
         Console.Out.WriteLine("[Info] [bootstrapper]: fake installer output");
         Console.Out.Flush();
         Thread.Sleep(3000);
@@ -368,18 +377,29 @@ public static class FakeSetup {
 '@
     Add-Type -TypeDefinition $src -OutputAssembly $fakeExe -OutputType 'WindowsApplication'
 
-    # Plain run: exit code kept, output in the log, and it waited for the program.
+    # Like ArrayCalc: attaches to its parent's console. Exit code kept, and it
+    # waited for the program. What it prints goes to an invisible console
+    # (cmd.exe's, started with no window), not the build screen.
     $log1 = Join-Path $box 'logs\Plain.log'
+    $report = Join-Path $box 'console.txt'
     $t = [System.Diagnostics.Stopwatch]::StartNew()
-    $r = Invoke-CPSInstaller -FilePath $fakeExe -Arguments '/q' -TimeoutMinutes 2 -LogPath $log1
+    $r = Invoke-CPSInstaller -FilePath $fakeExe -Arguments "/q `"$report`"" -TimeoutMinutes 2 -LogPath $log1
     $t.Stop()
     if ( $r.Success -and $r.ExitCode -eq 3010 -and $r.RebootNeeded ) { Pass 'installer exit code 3010 comes back as success, reboot pending' }
     else { Fail "installer exit code came back wrong: $( $r.ExitCode ) $( $r.Error )" }
     if ( $t.Elapsed.TotalSeconds -ge 2.5 ) { Pass 'waits for a windowed installer to finish' }
     else { Fail "returned after $( [int] $t.Elapsed.TotalMilliseconds ) ms, before the installer finished" }
+    $seen = $( if ( Test-Path -LiteralPath $report ) { [System.IO.File]::ReadAllText( $report ) } else { 'no report' } )
+    if ( $seen -match 'visible=False' ) { Pass "an installer that grabs its parent's console gets an invisible one ($seen)" }
+    else { Fail "an installer that grabs its parent's console can show on screen: $seen" }
     $logText = $( if ( Test-Path -LiteralPath $log1 ) { [System.IO.File]::ReadAllText( $log1 ) } else { '' } )
-    if ( $logText -match 'fake installer output' ) { Pass "installer output goes to the app's log file" }
-    else { Fail "installer output did not reach the app's log file. Log: $logText" }
+
+    # Ordinary output goes into the app's log file.
+    $logS = Join-Path $box 'logs\Stdout.log'
+    $r = Invoke-CPSInstaller -FilePath $fakeExe -Arguments 'stdout' -TimeoutMinutes 2 -LogPath $logS
+    $sText = $( if ( Test-Path -LiteralPath $logS ) { [System.IO.File]::ReadAllText( $logS ) } else { '' } )
+    if ( $sText -match 'plain output' ) { Pass "installer output goes to the app's log file" }
+    else { Fail "installer output did not reach the app's log file. Log: $sText" }
     if ( $logText -match 'Command: ' -and $logText -match 'Exit code 3010' ) { Pass 'app log records the command and the exit code' }
     else { Fail 'app log is missing the command or the exit code' }
 
@@ -411,7 +431,7 @@ public static class FakeSetup {
 
     Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
 } catch {
-    Fail "installer tests crashed: $( $_.Exception.Message )"
+    Fail "installer tests crashed: $( $_.Exception.Message ) at $( $_.InvocationInfo.PositionMessage ) $( $_.ScriptStackTrace )"
 }
 
 Write-Host ''
