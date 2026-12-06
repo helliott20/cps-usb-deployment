@@ -78,6 +78,7 @@ To change settings, use **`CPS MENU.cmd` option 6**. To look inside, turn on **V
 | `Refresh-Installers.ps1` | The downloader. |
 | `CPS-Download.ps1` | Shared download logic (version resolution, evergreen URLs). |
 | `CPS-Tasks.ps1` | Power settings, OBS config, wallpaper, accounts, firewall, AI, default browser. |
+| `CPS-Drivers.ps1` | HP drivers via HP Image Assistant, with a Windows Update fallback. |
 | `Handback-CPS.ps1` | The clean-up logic. |
 | `CPS-DefaultApps.xml` | Makes Chrome the default browser. Read the comment inside before changing it. |
 | `Test-CPSUSB.ps1`, `Test-CPSNetwork.ps1` | The two checkers behind menu options 4 and 5. |
@@ -293,6 +294,18 @@ If you'd rather not have the duplication on fresh builds, untick "CPS wallpaper 
 
 Deliberately downloaded directly from Google rather than through winget. The winget Chrome package hash goes stale every time Google ships a build, and the install then fails outright — a well-known and long-standing issue.
 
+### HP laptops and drivers
+
+On an HP, the first system setting, **HP drivers (HP Image Assistant)**, runs HP's own driver tool silently and installs the drivers HP recommend for that exact model. It does nothing on any other make. It exists because a plain Windows install on some HP models gets sound that only works after you open the Windows Sound dialog; HP's audio drivers fix that.
+
+- **It needs internet**, unlike the rest of the build: which drivers a laptop needs depends on its exact hardware. Without internet it is skipped and shows as failed in the summary. Get the laptop on Wi-Fi, open the menu, untick everything except "HP drivers" and run it again.
+- **Drivers only.** No BIOS, firmware or HP software. Change `HPDriversCategory` if you ever want more.
+- **Driver packs are kept on the stick** in `Software\HP\SoftPaqs\<model id>\`, so the second build of the same model is quicker. Menu option 3 keeps the tool itself (`Software\HP\HPIA\`) up to date.
+- **HP's business models only** (EliteBook, ProBook, ZBook). On a consumer HP (Pavilion, Envy, Victus, HP 15) HP Image Assistant reports "not supported" and the step gets drivers from Windows Update instead.
+- Off by default for sub-hires. Turn it off everywhere with `HPDrivers = $false`.
+
+The log lists every driver it installed, any device still without a working driver, and the sound drivers with their versions. HP Image Assistant's own report is in `C:\CPS\Logs\HPIA_<date>\`.
+
 ### d&b ArrayCalc
 
 Needs a **Vulkan-capable GPU** from V12.0.3 onwards. Older or low-end laptops may need to stay on V11.8.1 — change the version in `CPS-AppCatalog.ps1` if you hit that.
@@ -343,6 +356,8 @@ Install types: `msi`, `exe`, `exeTry`, `zipmsi`, `office`.
 | "Could not create 'CPS' - no admin password is set" | This stick has no admin password saved. Option 6 → 1. |
 | "Installed but not detected" | The install probably worked; the detection path in the catalogue is wrong. Check by hand. |
 | Nothing happens on double-click | Open `CPS MENU.cmd`, not the scripts. It asks for admin itself. |
+| HP laptop: sound only works after opening the Sound dialog | The HP audio drivers are missing. Run the build with "HP drivers" ticked, with internet. If it still happens, send Harry the `Deploy_<date>.log` and the `HPIA_<date>` folder from `C:\CPS\Logs`. |
+| "HP drivers: no internet" | HP Image Assistant needs the internet. Connect to Wi-Fi and run the build again with only "HP drivers" ticked. |
 | R1 or Dante see no devices | Firewall. Make sure the "AV network firewall rules" box was ticked. |
 | The folder looks empty apart from the menu | That is correct - the scripts are in a hidden `System\` folder. |
 | Menu says the System folder is missing | It was copied with hidden items turned off. Turn them on and copy again. |

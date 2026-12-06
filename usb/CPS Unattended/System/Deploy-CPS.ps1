@@ -68,6 +68,11 @@ $script:CPSConfigCache = & ( Join-Path $here 'CPS-Config.ps1' )
 . ( Join-Path $here 'CPS-AppCatalog.ps1' )
 . ( Join-Path $here 'CPS-Download.ps1' )
 . ( Join-Path $here 'CPS-Tasks.ps1' )
+# Optional, so a stick part way through an update still builds; without it
+# the "HP drivers" box simply reports that the step is unavailable.
+if ( Test-Path -LiteralPath ( Join-Path $here 'CPS-Drivers.ps1' ) ) {
+    . ( Join-Path $here 'CPS-Drivers.ps1' )
+}
 
 
 # ===========================================================================

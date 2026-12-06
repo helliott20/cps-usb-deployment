@@ -40,6 +40,9 @@ $here = Split-Path -Parent $PSCommandPath
 . ( Join-Path $here 'CPS-AppCatalog.ps1' )
 . ( Join-Path $here 'CPS-Download.ps1' )
 $config = & ( Join-Path $here 'CPS-Config.ps1' )
+if ( Test-Path -LiteralPath ( Join-Path $here 'CPS-Drivers.ps1' ) ) {
+    . ( Join-Path $here 'CPS-Drivers.ps1' )
+}
 
 # The Office Deployment Tool. This is Microsoft's own CDN copy and is always
 # the current build, which is why it is used here rather than the Download
@@ -390,6 +393,30 @@ if ( $needWallpaper ) {
 } else {
     $size = Format-CPSBytes ( Get-Item -LiteralPath $wallPath ).Length
     Write-Item -Name 'CPS wallpaper' -Message "already cached ($size)" -Level 'SKIP'
+}
+
+
+# ===========================================================================
+# HP IMAGE ASSISTANT
+# ===========================================================================
+# HP's driver tool, used by the "HP drivers" step of a build. Only the tool
+# itself is cached here (about 7 MB). The drivers it installs depend on the
+# model, so they are fetched during the build and then kept on the stick in
+# Software\HP\SoftPaqs\ for next time.
+
+if ( ( Get-Command 'Update-CPSHPIAOnStick' -ErrorAction SilentlyContinue ) -and
+     -not ( $config.ContainsKey( 'HPDrivers' ) -and -not $config.HPDrivers ) -and
+     -not $Only ) {
+
+    Write-Head 'HP drivers'
+    $hp = Update-CPSHPIAOnStick -Force:$Force
+    Write-Item -Name $hp.Name -Message $hp.Result -Level $hp.Level
+    $summary += $hp
+
+    $models = @( Get-ChildItem -LiteralPath ( Join-Path $script:HPDir 'SoftPaqs' ) -Directory -ErrorAction SilentlyContinue )
+    if ( $models.Count -gt 0 ) {
+        Write-Item -Name 'HP driver packs' -Message "cached for $( $models.Count ) model(s): $( ( $models | ForEach-Object { $_.Name } ) -join ', ' )" -Level 'INFO'
+    }
 }
 
 

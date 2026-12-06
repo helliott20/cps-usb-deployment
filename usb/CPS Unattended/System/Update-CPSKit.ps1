@@ -351,7 +351,7 @@ if ( -not $newKit ) {
 $required = @(
     'CPS MENU.cmd', 'Deploy-CPS.ps1',
     'System\Deploy-CPS.ps1', 'System\CPS-Config.ps1', 'System\CPS-AppCatalog.ps1',
-    'System\CPS-Download.ps1', 'System\CPS-Tasks.ps1', 'System\Update-CPSKit.ps1',
+    'System\CPS-Download.ps1', 'System\CPS-Tasks.ps1', 'System\CPS-Drivers.ps1', 'System\Update-CPSKit.ps1',
     'System\CPS-LocalSettings.ps1', 'System\VERSION'
 )
 $missing = @( $required | Where-Object { -not ( Test-Path -LiteralPath ( Join-Path $newKit $_ ) ) } )

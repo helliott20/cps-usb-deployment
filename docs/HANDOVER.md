@@ -103,6 +103,15 @@ The only supported route is an OEM associations XML (`System\CPS-DefaultApps.xml
 
 ---
 
+## HP drivers (December 2026)
+
+CPS laptops are **HP ProBook 4 G1ah 14** (AMD). On a clean Windows install the sound only worked after opening the Sound dialog. That model's audio is HP SoftPaq "Realtek High-Definition (HD) Audio Driver" (sp174181 at the time), which bundles the **AMD Audio CoProcessor**, a **Fortemedia audio effects (APO)** driver and the Realtek driver; Windows' generic drivers leave that stack half set up. `CPS-Drivers.ps1` runs HP Image Assistant (Drivers category only) as the first system setting of a build, then restarts the audio services.
+
+- HPIA needs internet, so this step is the one exception to offline builds. With no internet it fails visibly in the summary rather than silently.
+- SoftPaqs are cached on the stick per HP platform ID, so stick clones carry them.
+- HPIA supports HP business models only; consumer HPs get Windows Update drivers instead (exit code 4096).
+- Not yet done: a fully offline path. HP publish an INF driver pack for this model (sp174366, "ProBook 4 G1ah 14/16 Windows 11 Driver Pack") that could be cached on the stick and applied with `pnputil` when there is no internet.
+
 ## Decisions worth not re-litigating
 
 **Offline is the default.** `OnlineTopUp = $false`. Builds install from the USB and never download. This was changed after a build was observed pulling packages over the network — downloading belongs in Stage 1, in the office, not in a loading bay. Don't flip this back without a reason.
