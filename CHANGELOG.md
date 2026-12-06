@@ -7,6 +7,10 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-06
+
+First version from this repository. The kit itself is the August 2026 version described in `docs/HANDOVER.md`.
+
 ### Added
 - **Menu option D: check the drivers on an HP laptop.** For a laptop that is already set up. Asks HP Image Assistant what is missing or out of date, lists it with any device that has no working driver, and asks before installing. Logs to `C:\CPS\Logs\Drivers_<date>.log`.
 - **Make a new stick from start to finish** (`Make a CPS stick.cmd` at the stick's root, or new menu option 9). Lists only USB disks (never the PC's own drives or the stick it runs from, nothing under 32 GB or over 256 GB), wipes nothing until you type ERASE and re-checks the disk first. Keeps the Windows installer if the stick already has one; otherwise writes Windows 11 from an ISO already on the PC, or downloads it from Microsoft (opening Microsoft's page if a scripted download is refused). Wiped sticks get a 2 GB FAT32 boot partition and an NTFS partition for everything else, so files over 4 GB are fine and the stick stays writable. Then copies the kit and updates it to the latest release, copies the settings, answer file and installers from the source stick (or asks), and runs option 3 and option 4.
@@ -15,19 +19,7 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 - New settings `HPDrivers`, `HPDriversCategory` and `HPDriversTimeoutMinutes`.
 - **Several Wi-Fi networks per stick.** New setting `WifiNetworks` in the stick's `CPS-Local.ps1`, and a new first system setting, "Wi-Fi networks from this stick", on for builds, sub-hires and resets. It saves each enabled network on the laptop for all users (WPA2, WPA3 or open, hidden or not), set to connect automatically, then joins the first one in range so the HP drivers step has internet. Skipped on a machine with no Wi-Fi. The networks it adds are written to `C:\CPS\wifi-networks.txt`.
 - **Settings window for menu option 6** (and a new stick's first run). Tabs for Wi-Fi networks (add, edit, remove, reorder, switch off), the admin password and GitHub token, and the common build options (zero touch, picker countdown, HP drivers, online top-up, release or test updates). Only settings that were changed are saved. Falls back to the text menu if the window cannot open (`Setup-CPSStick.ps1 -Console`).
-
 - **Release button picks the version itself.** Actions → Release → Run workflow no longer asks for a version: it works out the next one from the changelog and commits, updates `System\VERSION` and the changelog, then tags and publishes.
-
-### Changed
-- The self-update also keeps `Make a CPS stick.cmd` at the stick's root up to date, adding it to sticks that have `Start CPS.cmd` there.
-- Cleaning a laptop (option 2) removes every Wi-Fi network the kit added, not just `CPS Wi-Fi Network`.
-- `CPS-Local.ps1` is edited with PowerShell's own parser, so a setting written over several lines by hand is replaced whole, and the file is only written if the result still loads. Curly quotes in a password are now escaped too.
-
-## [1.0.0] - 2026-12-06
-
-First version from this repository. The kit itself is the August 2026 version described in `docs/HANDOVER.md`.
-
-### Added
 - **Reset a CPS laptop for the next job** (menu option R). Clears the last job's files from the CPS and Client accounts, the recordings (after confirmation), the recycle bin, temp files and recent-file lists, then puts the CPS wallpaper, power, OBS, folder, firewall and AI settings back. Never signs out of Office, Dropbox or Chrome, and never touches Dropbox or OneDrive folders or anything behind a junction.
 - **Self-update from GitHub.** Menu option 3 now fetches the latest released scripts before downloading software; new option 8 updates the scripts alone. Never touches the installers, the stick's settings or the answer file, refuses a release with a script that does not parse, and keeps the replaced files in a hidden `.previous-version` folder.
 - **Per-stick settings** in `System\CPS-Local.ps1`, edited through menu option 6. Holds the admin password and (for a private repository) the GitHub token. Never committed, never replaced by an update, copied along with the stick.
@@ -36,6 +28,9 @@ First version from this repository. The kit itself is the August 2026 version de
 - Release packaging, CI checks in Windows PowerShell 5.1, secret scanning, and a pre-commit hook.
 
 ### Changed
+- The self-update also keeps `Make a CPS stick.cmd` at the stick's root up to date, adding it to sticks that have `Start CPS.cmd` there.
+- Cleaning a laptop (option 2) removes every Wi-Fi network the kit added, not just `CPS Wi-Fi Network`.
+- `CPS-Local.ps1` is edited with PowerShell's own parser, so a setting written over several lines by hand is replaced whole, and the file is only written if the result still loads. Curly quotes in a password are now escaped too.
 - The admin password is no longer written into `CPS-Config.ps1` or `CPS-Tasks.ps1`. If a stick has none set, creating accounts on a hire laptop stops with a clear message instead of using a built-in default.
 - Menu option 6 opens the stick's settings screen rather than `CPS-Config.ps1`, which is now replaced by every update.
 - The answer-file hook scripts, handover notes and answer-file guide moved off the stick into the repository (`answer-file/`, `docs/`).
