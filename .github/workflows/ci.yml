@@ -12,6 +12,24 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # tags, for the release rehearsal
+
       - name: Test the kit (Windows PowerShell 5.1)
         shell: powershell
         run: .\tools\Test-Kit.ps1
+
+      # Does everything the Release workflow does except commit, tag and
+      # publish, so a broken release is found here rather than on the day.
+      - name: Rehearse the next release
+        id: rehearse
+        shell: pwsh
+        run: ./tools/Prepare-Release.ps1
+
+      - name: Check the rehearsed release (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          .\tools\Test-Kit.ps1 -Tag "${{ steps.rehearse.outputs.tag }}"
+          if ( $LASTEXITCODE -ne 0 ) { exit 1 }
+          Write-Host '--- CHANGELOG as the release would leave it ---'
+          Get-Content CHANGELOG.md -TotalCount 40

@@ -96,14 +96,21 @@ To try unreleased changes on a test stick, choose **Latest test version (main br
 
 ## Releasing
 
-```powershell
-powershell -ExecutionPolicy Bypass -File tools\New-Release.ps1 -Version 1.1.0
-git push --follow-tags
-```
+On GitHub: **Actions → Release → Run workflow → Run workflow.** That's all.
 
-`New-Release.ps1` sets `System\VERSION`, dates the changelog section, runs the checks, commits and tags. Pushing the tag runs the **Release** workflow, which builds `CPS-Unattended-1.1.0.zip` and publishes it. Every stick picks it up the next time someone runs option 3 or 8.
+There is no version to type. The workflow looks at what changed since the last release and picks the next number itself, writes it into `System\VERSION`, turns the `## [Unreleased]` notes in `CHANGELOG.md` into that version's section, runs the checks, commits and tags it, and publishes `CPS-Unattended-x.y.z.zip`. Every stick picks it up the next time someone runs option 3 or 8.
 
-**No PC with git to hand?** Once `System\VERSION` and `CHANGELOG.md` on `main` say the new version, go to **Actions → Release → Run workflow** on GitHub and enter the version (e.g. `1.1.0`). It runs the same checks, creates the tag and publishes the release.
+How it picks the number:
+
+| Change | When | Example |
+|---|---|---|
+| **major** | "BREAKING" appears in the changelog notes or a commit message - something people using the stick must do differently | 1.4.2 → 2.0.0 |
+| **minor** | the notes have an `### Added` section, or a commit starts with Add / feat / New | 1.4.2 → 1.5.0 |
+| **patch** | anything else - fixes and small changes | 1.4.2 → 1.4.3 |
+
+The **Change** dropdown on the Run workflow form overrides it if you want a specific kind of bump. To preview the number without releasing: `pwsh tools/Prepare-Release.ps1 -DryRun`.
+
+Prefer the command line? `tools\New-Release.ps1 -Version x.y.z` then `git push --follow-tags` does the same from your PC.
 
 Versions follow `MAJOR.MINOR.PATCH`: patch for fixes, minor for additions, major when people using the stick have to do something differently (for example, regenerate the answer file).
 

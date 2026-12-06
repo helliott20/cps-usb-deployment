@@ -3,7 +3,7 @@
 All notable changes to the CPS USB deployment kit.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the kit uses [semantic versioning](https://semver.org/).
 
-Add each change under **Unreleased** as you make it. `tools/New-Release.ps1` turns that section into the next version.
+Add each change under **Unreleased** as you make it. The Release workflow (Actions → Release → Run workflow) turns that section into the next version and picks the number: an `### Added` section means a minor release, the word BREAKING a major one, anything else a patch.
 
 ## [Unreleased]
 
@@ -15,6 +15,8 @@ Add each change under **Unreleased** as you make it. `tools/New-Release.ps1` tur
 - New settings `HPDrivers`, `HPDriversCategory` and `HPDriversTimeoutMinutes`.
 - **Several Wi-Fi networks per stick.** New setting `WifiNetworks` in the stick's `CPS-Local.ps1`, and a new first system setting, "Wi-Fi networks from this stick", on for builds, sub-hires and resets. It saves each enabled network on the laptop for all users (WPA2, WPA3 or open, hidden or not), set to connect automatically, then joins the first one in range so the HP drivers step has internet. Skipped on a machine with no Wi-Fi. The networks it adds are written to `C:\CPS\wifi-networks.txt`.
 - **Settings window for menu option 6** (and a new stick's first run). Tabs for Wi-Fi networks (add, edit, remove, reorder, switch off), the admin password and GitHub token, and the common build options (zero touch, picker countdown, HP drivers, online top-up, release or test updates). Only settings that were changed are saved. Falls back to the text menu if the window cannot open (`Setup-CPSStick.ps1 -Console`).
+
+- **Release button picks the version itself.** Actions → Release → Run workflow no longer asks for a version: it works out the next one from the changelog and commits, updates `System\VERSION` and the changelog, then tags and publishes.
 
 ### Changed
 - The self-update also keeps `Make a CPS stick.cmd` at the stick's root up to date, adding it to sticks that have `Start CPS.cmd` there.
