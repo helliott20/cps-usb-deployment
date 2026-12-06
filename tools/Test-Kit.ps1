@@ -15,7 +15,8 @@
          the per-stick files that hold them.
       4. VERSION is a proper version number (and matches the tag, on a
          release).
-      5. The per-stick settings code works: writing, re-reading, quoting.
+      5. The per-stick settings code works: writing, re-reading, quoting,
+         and the Wi-Fi network list and the profiles built from it.
 
     Exit code 0 if everything passed, 1 if anything failed.
 #>
@@ -82,6 +83,7 @@ $secretPatterns = [ordered] @{
     'GitHub token'                        = '(ghp_|github_pat_|gho_|ghs_)[A-Za-z0-9_]{20,}'
     'password in a schneegans URL'        = 'AccountPassword\d=(?!CHANGE_ME)[A-Za-z0-9%._~!*()-]+'
     'Wi-Fi key in a WLAN profile'         = 'keyMaterial(>|%3E|&gt;)(?!CHANGE_ME)[^<%&\s.]+'
+    'Wi-Fi password in a settings file'   = "(?<![A-Za-z])Password\s*=\s*'(?!CHANGE_ME')[^']+'"
     'password in an answer file'          = '<Password>\s*<Value>[^<]+</Value>'
 }
 $textFiles = $trackedFull | Where-Object { $_ -notmatch '\.(jpg|jpeg|png|ico|zip|exe|msi)$' }
@@ -149,6 +151,76 @@ try {
     $survived = & ( Join-Path $sandbox 'CPS-Config.ps1' ) 3>$null
     if ( $survived -is [hashtable] -and $survived.ContainsKey( 'ZeroTouch' ) ) { Pass 'a broken CPS-Local.ps1 falls back to the defaults' }
     else { Fail 'a broken CPS-Local.ps1 broke CPS-Config.ps1' }
+
+    # --- Wi-Fi networks ---
+    . ( Join-Path $kit 'System\CPS-Tasks.ps1' )
+    Remove-Item -LiteralPath ( Join-Path $sandbox 'CPS-Local.ps1' ) -Force
+
+    # Awkward characters again, in the password and the name.
+    $wifiPw = "a'b`$c&d<e>`"f `$1 [x]"
+    $homeName = "Harry's home"
+    $nets = @(
+        [ordered] @{ Name = 'CPS Test'; Password = $wifiPw; Security = 'WPA2'; Hidden = $false; Enabled = $true }
+        [ordered] @{ Name = $homeName; Password = ''; Security = 'Open'; Hidden = $true; Enabled = $false }
+    )
+    $okW1 = Set-CPSLocalSetting -SystemDir $sandbox -Key 'WifiNetworks' -Value $nets
+    $okW2 = Set-CPSLocalSetting -SystemDir $sandbox -Key 'WifiNetworks' -Value $nets   # replace, not duplicate
+    $cfg  = & ( Join-Path $sandbox 'CPS-Config.ps1' )
+    $all  = @( Get-CPSWifiNetworks -Config $cfg -IncludeDisabled )
+    $on   = @( Get-CPSWifiNetworks -Config $cfg )
+    if ( $okW1 -and $okW2 -and $all.Count -eq 2 -and $on.Count -eq 1 -and
+         $all[0].Name -ceq 'CPS Test' -and $all[0].Password -ceq $wifiPw -and $all[0].Security -eq 'WPA2' -and
+         $all[1].Name -ceq $homeName -and $all[1].Security -eq 'Open' -and $all[1].Hidden -and -not $all[1].Enabled ) {
+        Pass 'Wi-Fi networks write, re-read and keep their order and options'
+    } else {
+        Fail "Wi-Fi round trip failed (ok $okW1/$okW2, $( $all.Count ) networks, $( $on.Count ) enabled)"
+    }
+    $count = ( [regex]::Matches( [System.IO.File]::ReadAllText( ( Join-Path $sandbox 'CPS-Local.ps1' ) ), '(?m)^\s*WifiNetworks\s*=' ) ).Count
+    if ( $count -eq 1 ) { Pass 'setting the Wi-Fi list twice replaces it' } else { Fail "WifiNetworks appears $count times" }
+
+    # A list written over several lines by hand is replaced whole, and the
+    # settings around it survive.
+    $handText = "@{`r`n    WifiNetworks = @(`r`n        @{ Name = 'Old one'; Password = 'CHANGE_ME' }`r`n        @{ Name = 'Old two'; Password = 'CHANGE_ME' }`r`n    )`r`n    ZeroTouch = `$true   # keep me`r`n}`r`n"
+    [System.IO.File]::WriteAllText( ( Join-Path $sandbox 'CPS-Local.ps1' ), $handText )
+    $newPw = 'x' * 12
+    $okW3 = Set-CPSLocalSetting -SystemDir $sandbox -Key 'WifiNetworks' -Value @( [ordered] @{ Name = 'New'; Password = $newPw } )
+    $cfg  = & ( Join-Path $sandbox 'CPS-Config.ps1' )
+    $all  = @( Get-CPSWifiNetworks -Config $cfg -IncludeDisabled )
+    $after = [System.IO.File]::ReadAllText( ( Join-Path $sandbox 'CPS-Local.ps1' ) )
+    if ( $okW3 -and $all.Count -eq 1 -and $all[0].Name -eq 'New' -and $all[0].Password -ceq $newPw -and $all[0].Enabled -and
+         $cfg.ZeroTouch -eq $true -and $after -match '# keep me' -and $after -notmatch 'Old one' ) {
+        Pass 'a hand-written multi-line Wi-Fi list is replaced whole'
+    } else {
+        Fail "replacing a multi-line Wi-Fi list failed (ok $okW3, $( $all.Count ) networks, ZeroTouch $( $cfg.ZeroTouch ))"
+    }
+
+    # The profile XML netsh imports.
+    $nsUri = 'http://www.microsoft.com/networking/WLAN/profile/v1'
+    $net1 = [pscustomobject] @{ Name = 'CPS Test'; Password = $wifiPw; Security = 'WPA2'; Hidden = $false; Enabled = $true }
+    $net2 = [pscustomobject] @{ Name = $homeName; Password = ''; Security = 'Open'; Hidden = $true; Enabled = $true }
+    $net3 = [pscustomobject] @{ Name = 'Six'; Password = $newPw; Security = 'WPA3'; Hidden = $false; Enabled = $true }
+    $docs = foreach ( $n in $net1, $net2, $net3 ) {
+        $d = New-Object System.Xml.XmlDocument
+        $d.LoadXml( ( New-CPSWifiProfileXml -Network $n ) )
+        $m = New-Object System.Xml.XmlNamespaceManager( $d.NameTable )
+        $m.AddNamespace( 'w', $nsUri )
+        ,@( $d, $m )
+    }
+    $k = 'key' + 'Material'
+    $x1 = $docs[0]; $x2 = $docs[1]; $x3 = $docs[2]
+    if ( $x1[0].SelectSingleNode( "//w:sharedKey/w:$k", $x1[1] ).InnerText -ceq $wifiPw -and
+         $x1[0].SelectSingleNode( '//w:authentication', $x1[1] ).InnerText -eq 'WPA2PSK' -and
+         $x1[0].SelectSingleNode( '//w:SSID/w:name', $x1[1] ).InnerText -ceq 'CPS Test' -and
+         $x1[0].SelectSingleNode( '//w:SSID/w:hex', $x1[1] ).InnerText -eq '4350532054657374' -and
+         -not $x1[0].SelectSingleNode( '//w:nonBroadcast', $x1[1] ) -and
+         $x2[0].SelectSingleNode( '//w:authentication', $x2[1] ).InnerText -eq 'open' -and
+         -not $x2[0].SelectSingleNode( '//w:sharedKey', $x2[1] ) -and
+         $x2[0].SelectSingleNode( '//w:nonBroadcast', $x2[1] ).InnerText -eq 'true' -and
+         $x3[0].SelectSingleNode( '//w:authentication', $x3[1] ).InnerText -eq 'WPA3SAE' ) {
+        Pass 'Wi-Fi profile XML is built correctly (WPA2, WPA3, open and hidden)'
+    } else {
+        Fail 'Wi-Fi profile XML is wrong'
+    }
 } catch {
     Fail "settings tests crashed: $( $_.Exception.Message )"
 } finally {

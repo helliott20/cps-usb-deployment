@@ -2,8 +2,8 @@
     CPS-LocalSettings.ps1
     ---------------------
     Reads and writes CPS-Local.ps1, the settings file that belongs to ONE
-    stick: the admin password, the GitHub token, and any setting that stick
-    overrides.
+    stick: the admin password, the GitHub token, the Wi-Fi networks, and any
+    setting that stick overrides.
 
     Shared by Setup-CPSStick.ps1 (menu option 6) and Update-CPSKit.ps1 (which
     carries old settings across the first time a stick updates itself).
@@ -12,8 +12,13 @@
     -------------------------
     CPS-Local.ps1 is a PowerShell file people can open in Notepad and add their
     own lines to. Regenerating it from a hashtable would throw away their
-    comments and ordering, so a setting is changed by replacing its one line,
-    or adding a line just before the closing brace if it is not there yet.
+    comments and ordering, so a setting is changed by replacing just that
+    setting's text, or adding it just before the closing brace if it is not
+    there yet.
+
+    PowerShell's own parser finds where a setting starts and ends, so a value
+    written over several lines by hand (a list of Wi-Fi networks, say) is
+    replaced whole, and an example inside a comment is never touched.
 #>
 
 function Get-CPSLocalPath {
@@ -23,21 +28,60 @@ function Get-CPSLocalPath {
 
 function ConvertTo-CPSLiteral {
     <#
-        Turns a value into PowerShell source text. Only the simple types a
-        setting can sensibly hold are supported; anything else returns $null
-        and the caller skips it.
+        Turns a value into PowerShell source text. Supports the types a
+        setting can sensibly hold: $null, true/false, numbers, text, lists of
+        those, and tables of those (one Wi-Fi network is a table). Anything
+        else returns $null and the caller skips it.
+
+        -Indent is the indentation of the line the value starts on. A list of
+        tables is written one table per line, indented one step further.
     #>
-    param( $Value )
+    param(
+        $Value,
+        [int] $Indent = 4
+    )
 
     if ( $null -eq $Value )   { return '$null' }
     if ( $Value -is [bool] )  { if ( $Value ) { return '$true' } else { return '$false' } }
-    if ( $Value -is [int] -or $Value -is [long] -or $Value -is [double] ) {
+    if ( $Value -is [int] -or $Value -is [long] -or $Value -is [double] -or $Value -is [decimal] ) {
         return ( [string]::Format( [Globalization.CultureInfo]::InvariantCulture, '{0}', $Value ) )
     }
     if ( $Value -is [string] ) {
         # Single quotes: nothing inside is expanded, and a ' is escaped by
-        # doubling it. That is the whole of the escaping rules.
-        return "'" + $Value.Replace( "'", "''" ) + "'"
+        # doubling it. That is the whole of the escaping rules. Curly quotes
+        # count as quotes to PowerShell too, so they are doubled as well.
+        $escaped = $Value -replace "(['\u2018\u2019\u201A\u201B])", '$1$1'
+        return "'" + $escaped + "'"
+    }
+    if ( $Value -is [System.Collections.IDictionary] ) {
+        # An [ordered] table keeps its order; a plain one is sorted so the
+        # file does not reshuffle every time it is saved.
+        $keys = @( $Value.Keys )
+        if ( $Value -is [hashtable] ) { $keys = @( $keys | Sort-Object ) }
+        $parts = @()
+        foreach ( $k in $keys ) {
+            if ( [string] $k -notmatch '^[A-Za-z_][A-Za-z0-9_]*$' ) { return $null }
+            $inner = ConvertTo-CPSLiteral -Value $Value[$k] -Indent ( $Indent + 4 )
+            if ( $null -eq $inner ) { return $null }
+            $parts += "$k = $inner"
+        }
+        if ( $parts.Count -eq 0 ) { return '@{}' }
+        return '@{ ' + ( $parts -join '; ' ) + ' }'
+    }
+    if ( $Value -is [System.Collections.IList] ) {
+        $items = @()
+        $multiLine = $false
+        foreach ( $item in $Value ) {
+            if ( $item -is [System.Collections.IDictionary] ) { $multiLine = $true }
+            $inner = ConvertTo-CPSLiteral -Value $item -Indent ( $Indent + 4 )
+            if ( $null -eq $inner ) { return $null }
+            $items += $inner
+        }
+        if ( $items.Count -eq 0 ) { return '@()' }
+        if ( -not $multiLine ) { return '@( ' + ( $items -join ', ' ) + ' )' }
+        $pad   = ' ' * ( $Indent + 4 )
+        $close = ' ' * $Indent
+        return "@(`r`n" + ( ( $items | ForEach-Object { $pad + $_ } ) -join "`r`n" ) + "`r`n$close)"
     }
     return $null
 }
@@ -72,10 +116,26 @@ function Read-CPSLocalSettings {
     return @{}
 }
 
+function Get-CPSLocalTableAst {
+    <#
+        Parses the text of CPS-Local.ps1 and returns the settings table (the
+        first @{ } in the file), or $null if the file does not parse or has
+        no table.
+    #>
+    param( [string] $Text )
+
+    $tokens = $null; $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput( $Text, [ref] $tokens, [ref] $errors )
+    if ( $errors -and $errors.Count -gt 0 ) { return $null }
+    return $ast.Find( { param( $node ) $node -is [System.Management.Automation.Language.HashtableAst] }, $true )
+}
+
 function Set-CPSLocalSetting {
     <#
         Sets one key in CPS-Local.ps1, creating the file if needed.
-        Returns $true on success.
+        Returns $true on success. The file is only written if the result
+        still loads and holds the new key, so a failed edit never leaves a
+        broken settings file behind.
     #>
     param(
         [string] $SystemDir,
@@ -83,33 +143,42 @@ function Set-CPSLocalSetting {
         $Value
     )
 
-    $literal = ConvertTo-CPSLiteral $Value
+    if ( $Key -notmatch '^[A-Za-z_][A-Za-z0-9_]*$' ) { return $false }
+    $literal = ConvertTo-CPSLiteral -Value $Value -Indent 4
     if ( $null -eq $literal ) { return $false }
 
     $path = New-CPSLocalFile $SystemDir
     $text = [System.IO.File]::ReadAllText( $path )
-    $line = "    $Key = $literal"
 
-    # Only look inside the settings table itself. The comment block above it
-    # shows example lines (ZeroTouch = $true) that must not be "updated".
-    $tableStart = [regex]::Match( $text, '(?m)^[ \t]*@\{' )
-    if ( -not $tableStart.Success ) { return $false }
-    $head = $text.Substring( 0, $tableStart.Index )
-    $body = $text.Substring( $tableStart.Index )
+    $table = Get-CPSLocalTableAst $text
+    if ( $null -eq $table ) { return $false }
 
-    # An existing, uncommented line for this key.
-    $pattern = '(?m)^[ \t]*' + [regex]::Escape( $Key ) + '[ \t]*=.*$'
-    $regex   = New-Object System.Text.RegularExpressions.Regex( $pattern )
+    $pair = $null
+    foreach ( $kv in $table.KeyValuePairs ) {
+        $name = $null
+        if ( $kv.Item1 -is [System.Management.Automation.Language.StringConstantExpressionAst] ) { $name = $kv.Item1.Value }
+        if ( $name -and $name -eq $Key ) { $pair = $kv }
+    }
 
-    if ( $regex.IsMatch( $body ) ) {
-        # A MatchEvaluator, not a replacement string: a password containing
-        # $1 or $& would otherwise be interpreted as a regex substitution.
-        $body = $regex.Replace( $body, [System.Text.RegularExpressions.MatchEvaluator] ( { param( $m ) $line }.GetNewClosure() ), 1 )
-        $text = $head + $body
+    $line = "$Key = $literal"
+    if ( $pair ) {
+        # Replace from the start of the key to the end of its value. The
+        # indentation in front and any comment after it are left alone.
+        $start = $pair.Item1.Extent.StartOffset
+        $end   = $pair.Item2.Extent.EndOffset
+        $text  = $text.Substring( 0, $start ) + $line + $text.Substring( $end )
     } else {
-        $close = $text.LastIndexOf( '}' )
-        if ( $close -lt 0 ) { return $false }
-        $text = $text.Substring( 0, $close ).TrimEnd() + "`r`n$line`r`n" + $text.Substring( $close )
+        $close = $table.Extent.EndOffset - 1      # the closing brace
+        $text  = $text.Substring( 0, $close ).TrimEnd() + "`r`n    $line`r`n" + $text.Substring( $close )
+    }
+
+    # Prove the new text still loads and returns a table holding the key
+    # BEFORE writing it over the old file.
+    try {
+        $check = & ( [scriptblock]::Create( $text ) )
+        if ( -not ( $check -is [hashtable] ) -or -not $check.ContainsKey( $Key ) ) { return $false }
+    } catch {
+        return $false
     }
 
     try {
@@ -118,8 +187,6 @@ function Set-CPSLocalSetting {
         return $false
     }
 
-    # Prove the file still parses and returns a table. If not, something in
-    # the edit went wrong; say so rather than leave a broken settings file.
-    $check = Read-CPSLocalSettings $SystemDir
-    return ( $check.ContainsKey( $Key ) )
+    $reread = Read-CPSLocalSettings $SystemDir
+    return ( $reread.ContainsKey( $Key ) )
 }

@@ -70,11 +70,11 @@ To change settings, use **`CPS MENU.cmd` option 6**. To look inside, turn on **V
 
 | Inside `System\` | What it's for |
 |---|---|
-| `CPS-Local.ps1` | **This stick's own settings**: the admin password, the GitHub token, and anything this stick does differently. Edited through menu option 6. Never uploaded, never replaced by an update, copied along with the stick. |
+| `CPS-Local.ps1` | **This stick's own settings**: the admin password, the Wi-Fi networks, the GitHub token, and anything this stick does differently. Edited through menu option 6. Never uploaded, never replaced by an update, copied along with the stick. |
 | `CPS-Config.ps1` | The default settings, with an explanation of each. **Replaced by every update** - change a setting with option 6 instead. |
 | `VERSION` | Which version of the scripts this stick has. |
 | `Update-CPSKit.ps1` | Fetches newer scripts from GitHub (menu options 3 and 8). |
-| `Setup-CPSStick.ps1`, `CPS-LocalSettings.ps1` | The settings screen behind option 6, and the code that reads and writes `CPS-Local.ps1`. |
+| `Setup-CPSStick.ps1`, `CPS-LocalSettings.ps1` | The settings window behind option 6, and the code that reads and writes `CPS-Local.ps1`. |
 | `CPS-AppCatalog.ps1` | The list of apps and settings tasks. Add a new one by copying a block. |
 | `Deploy-CPS.ps1` | The install engine and the picker window. |
 | `Refresh-Installers.ps1` | The downloader. |
@@ -197,7 +197,7 @@ The default is set in `System\CPS-Config.ps1`:
 ZeroTouch = $false
 ```
 
-To change it on one stick, open **`CPS MENU.cmd` option 6 → 3** and add `ZeroTouch = $true` to that stick's settings. To change it for every stick, change the default in the GitHub repository and publish a release.
+To change it on one stick, open **`CPS MENU.cmd` option 6**, tick **Zero touch** on the **Builds and updates** tab and choose **Save**. To change it for every stick, change the default in the GitHub repository and publish a release.
 
 | Setting | What happens on a fresh Windows build |
 |---|---|
@@ -314,11 +314,21 @@ If you'd rather not have the duplication on fresh builds, untick "CPS wallpaper 
 
 Deliberately downloaded directly from Google rather than through winget. The winget Chrome package hash goes stale every time Google ships a build, and the install then fails outright — a well-known and long-standing issue.
 
+### Wi-Fi networks
+
+Each stick carries its own list of Wi-Fi networks, set in **`CPS MENU.cmd` option 6 → Wi-Fi networks**: **Add** a network (its name exactly as Windows shows it, the security type and the password), and use **Move up / Move down** to set the order. Untick a network to keep it on the list but leave it off laptops.
+
+- The first system setting, **Wi-Fi networks from this stick**, saves every ticked network on the laptop for all users, set to connect automatically, and joins the first one in range so the HP drivers step after it has internet. It runs on builds, sub-hires and resets (option R).
+- **Clean a laptop (option 2) removes them again**: the networks the build wrote down in `C:\CPS\wifi-networks.txt`, every network on the stick doing the clean-up, and the old `CPS Wi-Fi Network`.
+- The passwords are kept in plain text in `System\CPS-Local.ps1` on the stick (laptops need the real password), never on GitHub. **Copies of the stick get the list too**, so take a home network off (or untick it) before a stick is copied for staff.
+- A fresh build still gets `CPS Wi-Fi Network` from the answer file during Windows Setup, as before. If the same name is on the stick's list it simply replaces it.
+- Security: **WPA2 / WPA3** suits almost every network, including mixed WPA2/WPA3 routers. Pick **WPA3 only** for a WPA3-only network, or **Open** for one with no password.
+
 ### HP laptops and drivers
 
-On an HP, the first system setting, **HP drivers (HP Image Assistant)**, runs HP's own driver tool silently and installs the drivers HP recommend for that exact model. It does nothing on any other make. It exists because a plain Windows install on some HP models gets sound that only works after you open the Windows Sound dialog; HP's audio drivers fix that.
+On an HP, the **HP drivers (HP Image Assistant)** setting (straight after Wi-Fi), runs HP's own driver tool silently and installs the drivers HP recommend for that exact model. It does nothing on any other make. It exists because a plain Windows install on some HP models gets sound that only works after you open the Windows Sound dialog; HP's audio drivers fix that.
 
-- **It needs internet**, unlike the rest of the build: which drivers a laptop needs depends on its exact hardware. Without internet it is skipped and shows as failed in the summary. Get the laptop on Wi-Fi, open the menu, untick everything except "HP drivers" and run it again.
+- **It needs internet**, unlike the rest of the build: which drivers a laptop needs depends on its exact hardware. Without internet it is skipped and shows as failed in the summary. Add the network to the stick (option 6), then open the menu, untick everything except "Wi-Fi networks from this stick" and "HP drivers" and run it again.
 - **Drivers only.** No BIOS, firmware or HP software. Change `HPDriversCategory` if you ever want more.
 - **Driver packs are kept on the stick** in `Software\HP\SoftPaqs\<model id>\`, so the second build of the same model is quicker. Menu option 3 keeps the tool itself (`Software\HP\HPIA\`) up to date.
 - **HP's business models only** (EliteBook, ProBook, ZBook). On a consumer HP (Pavilion, Envy, Victus, HP 15) HP Image Assistant reports "not supported" and the step gets drivers from Windows Update instead.

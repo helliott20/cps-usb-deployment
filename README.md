@@ -55,9 +55,9 @@ CPS MENU.cmd  ->  option 3 "UPDATE this stick"
 | File | Holds | In git? | Changed by |
 |---|---|---|---|
 | `System/CPS-Config.ps1` | Defaults for every stick, documented inline | Yes | Editing it here and releasing |
-| `System/CPS-Local.ps1` | This stick's admin password, GitHub token, and any overrides | **Never** | Menu option 6 on the stick |
+| `System/CPS-Local.ps1` | This stick's admin password, GitHub token, Wi-Fi networks, and any overrides | **Never** | Menu option 6 on the stick (a settings window) |
 
-The admin password and the Wi-Fi key must never be committed. Three things guard that: `.gitignore`, `tools/Test-Kit.ps1` (runs in CI on every push and fails on anything that looks like a secret), and an optional pre-commit hook:
+The admin password and the Wi-Fi passwords must never be committed. Three things guard that: `.gitignore`, `tools/Test-Kit.ps1` (runs in CI on every push and fails on anything that looks like a secret), and an optional pre-commit hook:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\Install-Hooks.ps1
@@ -86,7 +86,7 @@ A public repository needs no token.
    ```
 3. Commit and push to `main` (or open a pull request). The **Check** workflow runs the same tests in Windows PowerShell 5.1.
 
-To try unreleased changes on a test stick, add `UpdateChannel = 'main'` to that stick's settings (option 6 → 3) and run option 8. It installs whatever is on `main`. Remove the line to go back to releases.
+To try unreleased changes on a test stick, choose **Latest test version (main branch)** on the **Builds and updates** tab of option 6 and run option 8. It installs whatever is on `main`. Switch it back to **Released versions** to return to releases.
 
 **Adding an app:** copy a block in `usb/CPS Unattended/System/CPS-AppCatalog.ps1` - the picker builds itself from that list. Details in the stick guide.
 
@@ -112,7 +112,7 @@ Versions follow `MAJOR.MINOR.PATCH`: patch for fixes, minor for additions, major
 1. Put Windows 11 install media on the stick (Media Creation Tool or Rufus).
 2. Download `CPS-Unattended-x.y.z.zip` from the latest [release](../../releases/latest) and unzip it onto the root of the stick. **If the stick already has a `CPS Unattended` folder, copy into it - never replace it**, or the installers in `Software\` are lost.
 3. Put `autounattend.xml` at the root of the stick (generate it as described in `answer-file/`).
-4. Open `CPS Unattended\CPS MENU.cmd`. It asks for the admin password the first time, then choose **3** to fill the stick.
+4. Open `CPS Unattended\CPS MENU.cmd`. The first time, a settings window opens: set the admin password on the **Passwords** tab and add the Wi-Fi networks on the **Wi-Fi networks** tab, then **Save**. (Option 6 opens the same window later.) Then choose **3** to fill the stick.
 5. Choose **4** to check the stick is ready.
 
 Or just copy a stick that is already working, with **View → Show → Hidden items** turned on.

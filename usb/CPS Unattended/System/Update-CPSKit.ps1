@@ -418,7 +418,10 @@ if ( $configEdited -and ( Test-Path -LiteralPath $configPath ) ) {
             if ( $existing.ContainsKey( $key ) ) { continue }        # already set on this stick
             if ( -not $oldDefaults.ContainsKey( $key ) ) { continue } # a new setting
             $old = $oldDefaults[$key]; $new = $newDefaults[$key]
-            if ( $null -eq ( ConvertTo-CPSLiteral $old ) ) { continue }  # lists etc. - see below
+            # Only single values (text, numbers, true/false) are carried over.
+            # Lists such as ResetTasks change between versions on purpose.
+            if ( $old -is [System.Collections.IList] -or $old -is [System.Collections.IDictionary] ) { continue }
+            if ( $null -eq ( ConvertTo-CPSLiteral $old ) ) { continue }
             if ( ( ConvertTo-CPSLiteral $old ) -ceq ( ConvertTo-CPSLiteral $new ) ) { continue }
 
             if ( Set-CPSLocalSetting -SystemDir $here -Key $key -Value $old ) {

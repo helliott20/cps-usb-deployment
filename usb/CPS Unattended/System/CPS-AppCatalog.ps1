@@ -561,7 +561,17 @@ function Get-CPSTweakCatalog {
 
     $tweaks = @()
 
-    # First, so a restart prompt from a driver never lands half way through
+    # Before HP drivers, which needs the internet.
+    $tweaks += @{
+        Key     = 'Wifi'
+        Name    = 'Wi-Fi networks from this stick'
+        Default = $true
+        SubHire = $true
+        Notes   = 'Saves the Wi-Fi networks set on this USB stick (CPS MENU option 6) for every user, set to connect automatically, then connects to the first one in range so the steps after it have internet. Skipped if the stick has no networks or the machine has no Wi-Fi. Option 2 (clean a laptop) takes them off again.'
+        Action  = { Install-CPSWifiNetworks }
+    }
+
+    # Early, so a restart prompt from a driver never lands half way through
     # the other settings, and so the log shows the hardware state up front.
     # Does nothing on a laptop that is not an HP.
     $tweaks += @{

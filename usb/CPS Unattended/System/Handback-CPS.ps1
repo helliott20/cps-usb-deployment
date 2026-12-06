@@ -814,6 +814,20 @@ try {
 
 
 # ===========================================================================
+# 7b. WI-FI
+# ===========================================================================
+# Before the files: C:\CPS holds the list of networks the build added.
+
+Write-Host ''
+Write-CPSLog '== Removing saved CPS Wi-Fi networks ==' -Level 'INFO'
+try {
+    Remove-CPSWifiNetworks -WhatIf:$WhatIf
+} catch {
+    Write-CPSLog "Could not check the saved Wi-Fi networks: $( $_.Exception.Message )" -Level 'WARN'
+}
+
+
+# ===========================================================================
 # 8. FILES
 # ===========================================================================
 
@@ -867,20 +881,6 @@ if ( -not $WhatIf ) {
         Write-CPSLog 'No CPS OBS profiles found' -Level 'SKIP'
     }
 }
-
-# --- Saved Wi-Fi profile ---
-if ( -not $WhatIf ) {
-    try {
-        $wifi = & netsh.exe wlan show profiles 2>&1 | Out-String
-        if ( $wifi -match 'CPS Wi-Fi Network' ) {
-            $null = & netsh.exe wlan delete profile name="CPS Wi-Fi Network" 2>&1
-            Write-CPSLog 'Removed the saved CPS Wi-Fi profile (and its password)' -Level 'OK'
-        } else {
-            Write-CPSLog 'No CPS Wi-Fi profile saved' -Level 'SKIP'
-        }
-    } catch { }
-}
-
 
 # ===========================================================================
 # DONE

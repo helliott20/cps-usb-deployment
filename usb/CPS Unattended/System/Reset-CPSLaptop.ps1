@@ -21,7 +21,7 @@
     WHAT IT PUTS BACK
     -----------------
       The settings tasks listed in ResetTasks in CPS-Config.ps1: by default
-      folders, power, screen saver, update restarts, wallpaper and lock screen
+      the stick's Wi-Fi networks, folders, power, screen saver, update restarts, wallpaper and lock screen
       (for every account), OBS profile and scenes, firewall rules and the AI
       settings.
 
