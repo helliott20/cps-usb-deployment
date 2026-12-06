@@ -135,6 +135,9 @@ echo.
 echo     4   Check this stick is ready to use
 echo     5   Check this internet connection works
 echo     8   Update just the CPS scripts  ^(under a minute^)
+echo     9   Make a NEW stick from this one
+echo         Windows, scripts, settings and software, start to
+echo         finish. Plug in a 32 GB or bigger stick first.
 echo.
 echo   ----------------------------------------------------------
 echo.
@@ -154,11 +157,12 @@ if !SWCOUNT! LSS 5 (
 
 REM  "choice" takes a single keypress. No typing, no Enter, and no way to
 REM  crash the script by entering a stray quote - which "set /p" allowed.
-choice /c 123456780R /n /m "     What would you like to do?  "
+choice /c 123456780R9 /n /m "     What would you like to do?  "
 
 REM  choice returns 255 on an internal error and 0 on Ctrl+C. Neither should
 REM  be read as "the user picked option 0" and silently close the window.
 if errorlevel 255 goto menu
+if errorlevel 11 goto newstick
 if errorlevel 10 goto reset
 if errorlevel 9 goto end
 if errorlevel 8 goto updatescripts
@@ -497,6 +501,44 @@ if exist "%ROOT%CPS MENU.cmd.new" (
   move /y "%ROOT%CPS MENU.cmd.new" "%ROOT%CPS MENU.cmd" >nul 2>&1
   if not exist "%ROOT%CPS MENU.cmd.new" "%ROOT%CPS MENU.cmd"
 )
+goto menu
+
+
+REM ===========================================================================
+:newstick
+cls
+echo.
+echo   ==========================================================
+echo     MAKE A NEW STICK FROM THIS ONE
+echo   ==========================================================
+echo.
+echo     Sets up another USB stick from start to finish:
+echo       - the Windows 11 installer ^(from an ISO on this PC,
+echo         or downloaded from Microsoft^)
+echo       - the latest CPS scripts
+echo       - this stick's settings and answer file
+echo       - the software, copied from this stick, then updated
+echo       - the check ^(option 4^)
+echo.
+echo     You choose the new stick from a list, and nothing is
+echo     wiped until you type ERASE. A stick that already has
+echo     Windows on it can keep it.
+echo.
+echo     Needs a 32 GB or bigger stick and internet. Windows
+echo     will ask for administrator permission.
+echo.
+echo   ----------------------------------------------------------
+choice /c YN /n /m "     Carry on?  (Y/N)  "
+if not "%errorlevel%"=="1" goto menu
+if not exist "%ROOT%System\New-CPSStick.ps1" (
+  echo.
+  echo     This stick's scripts are too old for this. Run option 8
+  echo     first, then try again.
+  echo.
+  pause
+  goto menu
+)
+powershell.exe -ExecutionPolicy Bypass -NoProfile -STA -File "%ROOT%System\New-CPSStick.ps1"
 goto menu
 
 
