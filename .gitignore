@@ -35,3 +35,6 @@ dist/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# Release notes written by tools/Prepare-Release.ps1
+release-notes.md

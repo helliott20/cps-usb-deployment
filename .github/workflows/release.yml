@@ -1,68 +1,109 @@
 name: Release
 
-# Builds CPS-Unattended-<version>.zip and attaches it to a GitHub release,
-# which is what every stick downloads when it updates itself.
+# Publishes a new version of the kit. Every stick picks it up the next time
+# someone runs menu option 3 or 8.
 #
-# Runs when either:
-#   - a version tag is pushed (tools/New-Release.ps1 makes one), or
-#   - a release is published on github.com (Releases -> Draft a new release,
-#     choosing a new tag such as v1.2.0). Make sure System/VERSION and
-#     CHANGELOG.md already say 1.2.0, or the checks stop it.
-# Both can fire for the same release; the second run just re-uploads the zip.
+# HOW TO RELEASE
+#   Actions -> Release -> Run workflow -> Run workflow.
+#   No version to type: tools/Prepare-Release.ps1 works out the next one from
+#   what changed since the last release (see that script for the rules), and
+#   "Change" lets you force patch, minor or major instead of "auto".
+#
+# WHAT IT DOES
+#   1. Works out the version, writes it into System/VERSION and turns the
+#      CHANGELOG "Unreleased" notes into that version's section.
+#   2. Runs tools/Test-Kit.ps1 in Windows PowerShell 5.1.
+#   3. Commits "Release vX.Y.Z" to main and tags it.
+#   4. Builds CPS-Unattended-X.Y.Z.zip and publishes the GitHub release.
+#
+# Pushing a tag made on your own PC (tools/New-Release.ps1) also works; that
+# skips step 1 and 3 because they were done locally.
 
 on:
-  push:
-    tags: [ 'v*.*.*' ]
-  release:
-    types: [ published ]
-  # Or by hand: Actions -> Release -> Run workflow, with the version that is
-  # already in System/VERSION. Creates the tag and the release.
   workflow_dispatch:
     inputs:
-      version:
-        description: 'Version to release, e.g. 1.2.0 (must match System/VERSION)'
-        required: true
+      change:
+        description: 'Change (auto works it out from the changelog and commits)'
+        type: choice
+        options: [ auto, patch, minor, major ]
+        default: auto
+  push:
+    tags: [ 'v*.*.*' ]
 
 permissions:
   contents: write
 
+# Two releases at once would both try to take the same number.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: windows-latest
-    env:
-      TAG: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Full history and tags: the version is worked out from the last tag.
+          fetch-depth: 0
+
+      - name: Work out the version
+        id: prep
+        shell: pwsh
+        run: |
+          if ( '${{ github.event_name }}' -eq 'workflow_dispatch' ) {
+            if ( '${{ github.ref_name }}' -ne 'main' ) { throw 'Releases are made from main.' }
+            ./tools/Prepare-Release.ps1 -Bump '${{ inputs.change }}'
+          } else {
+            # A tag pushed from a PC: the version and changelog are already done.
+            $version = '${{ github.ref_name }}' -replace '^v', ''
+            $text = ( Get-Content CHANGELOG.md -Raw ) -replace "`r`n", "`n"
+            $m = [regex]::Match( $text, "(?ms)^## \[$([regex]::Escape($version))\][^\n]*\n(.*?)(?=^## \[|\z)" )
+            $notes = if ( $m.Success ) { $m.Groups[1].Value.Trim() } else { "Release $version" }
+            Set-Content -Path release-notes.md -Value $notes
+            Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "version=$version"
+            Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "tag=v$version"
+          }
 
       - name: Test the kit (Windows PowerShell 5.1)
         shell: powershell
-        run: .\tools\Test-Kit.ps1 -Tag "$env:TAG"
+        run: .\tools\Test-Kit.ps1 -Tag "${{ steps.prep.outputs.tag }}"
+
+      - name: Commit and tag the release
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          $tag = '${{ steps.prep.outputs.tag }}'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- 'usb/CPS Unattended/System/VERSION' CHANGELOG.md
+          git commit -m "Release $tag"
+          if ( $LASTEXITCODE -ne 0 ) { exit 1 }
+          git tag -a $tag -m $tag
+          # If someone pushed to main while this ran, this push fails and
+          # nothing is published - just run the workflow again.
+          git push origin HEAD:main
+          if ( $LASTEXITCODE -ne 0 ) { exit 1 }
+          git push origin $tag
+          if ( $LASTEXITCODE -ne 0 ) { exit 1 }
 
       - name: Build the package
         id: build
         shell: pwsh
-        run: ./tools/Build-Package.ps1 -Commit "${{ github.sha }}"
-
-      - name: Extract release notes from CHANGELOG.md
-        shell: pwsh
-        run: |
-          $version = '${{ steps.build.outputs.version }}'
-          $text = Get-Content CHANGELOG.md -Raw
-          $m = [regex]::Match( $text, "(?ms)^## \[$([regex]::Escape($version))\][^\n]*\n(.*?)(?=^## \[|\z)" )
-          $notes = if ( $m.Success ) { $m.Groups[1].Value.Trim() } else { "Release $version" }
-          Set-Content -Path release-notes.md -Value $notes
+        run: ./tools/Build-Package.ps1 -Commit ( git rev-parse HEAD )
 
       - name: Publish the release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = $env:TAG
+          $tag = '${{ steps.prep.outputs.tag }}'
           $zip = '${{ steps.build.outputs.zip }}'
           gh release view $tag *> $null
           if ( $LASTEXITCODE -eq 0 ) {
             gh release upload $tag $zip --clobber
           } else {
-            gh release create $tag $zip --title $tag --notes-file release-notes.md --target '${{ github.sha }}'
+            gh release create $tag $zip --title $tag --notes-file release-notes.md --verify-tag
           }
           if ( $LASTEXITCODE -ne 0 ) { exit 1 }
+          "Published $tag" | Out-File -Append $env:GITHUB_STEP_SUMMARY
