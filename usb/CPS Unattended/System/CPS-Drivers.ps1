@@ -57,6 +57,11 @@ $script:HPIAPageUrl     = 'https://ftp.ext.hp.com/pub/caps-softpaq/cmit/HPIA.htm
 $script:HPIAFallbackUrl = 'https://hpia.hpcloud.hp.com/downloads/hpia/hp-hpia-5.3.7.exe'
 
 $script:HPDir   = Join-Path $script:SoftwareDir 'HP'
+
+# Get-CPSHPModelList and Set-CPSLocalSetting, for the HP models list.
+if ( -not ( Get-Command 'Get-CPSHPModelList' -ErrorAction SilentlyContinue ) ) {
+    . ( Join-Path $PSScriptRoot 'CPS-LocalSettings.ps1' )
+}
 $script:HPIADir = Join-Path $script:HPDir 'HPIA'
 
 # What HPIA's exit codes mean, from the HPIA user guide (chapter 7).
@@ -334,6 +339,7 @@ function Install-CPSHPDrivers {
         Write-CPSLog 'Not an HP - nothing to do' -Level 'SKIP'
         return
     }
+    Add-CPSHPModelToStick -Hardware $hw
 
     $timeoutMinutes = 45
     if ( $cfg -and $cfg.HPDriversTimeoutMinutes ) { $timeoutMinutes = [int] $cfg.HPDriversTimeoutMinutes }
@@ -589,4 +595,186 @@ function Install-CPSHPCachedDrivers {
         Start-Sleep -Seconds 2
     }
     Write-CPSLog 'Still no Wi-Fi adapter - the saved drivers did not include one for this laptop' -Level 'WARN'
+}
+
+
+# ===========================================================================
+# WI-FI AND NETWORK DRIVERS FOR WINDOWS SETUP ($WinPEDriver$)
+# ===========================================================================
+# Windows Setup looks for a folder called $WinPEDriver$ at the root of the
+# stick and installs any driver in it that matches the laptop. Putting the
+# Wi-Fi and network drivers there means a fresh install has Wi-Fi from its
+# first boot, even on a model built for the first time.
+#
+# Menu option 3 fills it. For each HP model - those in the HPModels setting
+# (menu option 6, "HP laptops"), plus any model HPIA has already saved
+# drivers for on this stick - it reads
+# HP's own driver list for that model and downloads just the current
+# Wi-Fi and Ethernet drivers (tens of MB, not the 1.2 GB driver pack), into
+# $WinPEDriver$\HP <model>\<softpaq>\.
+
+function Get-CPSStickRoot {
+    <# The root of the stick (where autounattend.xml lives), or $null if the kit is not at the top of a drive. #>
+    $parent = Split-Path -Parent $script:CPSRoot
+    $root   = [System.IO.Path]::GetPathRoot( $script:CPSRoot )
+    if ( $parent -and $root -and ( $parent.TrimEnd( '\' ) -eq $root.TrimEnd( '\' ) ) ) { return $root }
+    return $null
+}
+
+
+function Get-CPSHPNetworkSoftPaqs {
+    <#
+        .SYNOPSIS
+        Reads HP's reference list for one platform and returns the current
+        Wi-Fi and Ethernet driver SoftPaqs: @( @{ Id; Name; Url; Sha256; Size } ).
+    #>
+    [CmdletBinding()]
+    param( [Parameter(Mandatory)] [string] $PlatformId )
+
+    $plat = $PlatformId.Trim().ToLowerInvariant()
+    $tmp  = Join-Path $env:TEMP ( 'cps-hpref-' + [guid]::NewGuid().ToString( 'N' ) )
+    [void] [System.IO.Directory]::CreateDirectory( $tmp )
+    try {
+        # Newest Windows 11 release HP have a list for.
+        $cab = Join-Path $tmp 'ref.cab'
+        $got = $false
+        foreach ( $rel in @( '26h2', '25h2', '24h2', '23h2' ) ) {
+            $url = "https://hpia.hpcloud.hp.com/ref/$plat/${plat}_64_11.0.$rel.cab"
+            try {
+                Invoke-WebRequest -Uri $url -OutFile $cab -UseBasicParsing -TimeoutSec 60 -ErrorAction Stop
+                $got = $true
+                break
+            } catch { }
+        }
+        if ( -not $got ) { throw "HP have no Windows 11 driver list for model $PlatformId" }
+
+        $null = & expand.exe "$cab" '-F:*' "$tmp" 2>&1
+        $xmlFile = Get-ChildItem -LiteralPath $tmp -Filter '*.xml' -File | Select-Object -First 1
+        if ( -not $xmlFile ) { throw 'the driver list did not unpack' }
+        $xml = New-Object System.Xml.XmlDocument
+        $xml.Load( $xmlFile.FullName )
+
+        $out = @()
+        # Solutions only - Solutions-Superseded holds the older versions.
+        foreach ( $u in @( $xml.SelectNodes( '/ImagePal/Solutions/UpdateInfo' ) ) ) {
+            if ( $u.Category -ne 'Driver - Network' ) { continue }
+            if ( $u.Name -notmatch 'Wireless LAN|WLAN|Wi-?Fi|Ethernet Controller' ) { continue }
+            $link = "$( $u.Url )"
+            if ( $link -notmatch '^https?://' ) { $link = "https://$link" }
+            $out += @{ Id = "$( $u.Id )"; Name = "$( $u.Name )"; Url = $link; Sha256 = "$( $u.SHA256 )"; Size = [long] "0$( $u.Size )" }
+        }
+        return $out
+    } finally {
+        Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+
+function Update-CPSWinPENetworkDrivers {
+    <#
+        .SYNOPSIS
+        STAGE 1 (menu option 3). Keeps $WinPEDriver$ at the stick root stocked
+        with the current Wi-Fi and Ethernet drivers for every known HP model.
+        Returns summary hashtables for the refresh report.
+    #>
+    [CmdletBinding()]
+    param( [switch] $Force )
+
+    $root = Get-CPSStickRoot
+    if ( -not $root ) {
+        return @( @{ Name = 'Wi-Fi drivers for setup'; Result = 'skipped - the kit is not at the top of a USB stick'; Level = 'SKIP' } )
+    }
+    $winpe = Join-Path $root '$WinPEDriver$'
+
+    # Models: the setting, plus every model HPIA has saved drivers for here.
+    $models = @()
+    if ( $script:CPSConfigCache ) { $models += @( Get-CPSHPModelList -Config $script:CPSConfigCache | ForEach-Object { $_.Id } ) }
+    $models += @( Get-ChildItem -LiteralPath ( Join-Path $script:HPDir 'SoftPaqs' ) -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name } )
+    $models = @( $models | Where-Object { "$_" -match '^[0-9A-Fa-f]{4}$' } | ForEach-Object { "$_".ToUpperInvariant() } | Sort-Object -Unique )
+    if ( $models.Count -eq 0 ) { return @() }
+
+    $out = @()
+    foreach ( $m in $models ) {
+        $label = "Wi-Fi drivers for setup ($m)"
+        try {
+            $paqs = @( Get-CPSHPNetworkSoftPaqs -PlatformId $m )
+        } catch {
+            $out += @{ Name = $label; Result = "$( $_.Exception.Message )"; Level = 'WARN' }
+            continue
+        }
+        if ( $paqs.Count -eq 0 ) {
+            $out += @{ Name = $label; Result = 'HP list no Wi-Fi or Ethernet drivers for this model'; Level = 'WARN' }
+            continue
+        }
+
+        $dir = Join-Path $winpe "HP $m"
+        [void] [System.IO.Directory]::CreateDirectory( $dir )
+        $fetched = 0; $failed = @()
+        foreach ( $sp in $paqs ) {
+            $dest = Join-Path $dir $sp.Id
+            if ( -not $Force -and ( Test-Path -LiteralPath ( Join-Path $dest 'cps-done.txt' ) ) ) { continue }
+
+            $exe = Join-Path $env:TEMP "$( $sp.Id ).exe"
+            $r = Save-CPSDownload -Url $sp.Url -Destination $exe -DisplayName $sp.Name
+            if ( -not $r.Success ) { $failed += $sp.Name; continue }
+            if ( $sp.Sha256 -and ( Get-FileHash -LiteralPath $exe -Algorithm 'SHA256' ).Hash -ne $sp.Sha256 ) {
+                Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
+                $failed += "$( $sp.Name ) (corrupt download)"
+                continue
+            }
+            if ( Test-Path -LiteralPath $dest ) { Remove-Item -LiteralPath $dest -Recurse -Force -ErrorAction SilentlyContinue }
+            $p = Start-Process -FilePath $exe -ArgumentList @( '/s', '/e', '/f', "`"$dest`"" ) -PassThru -WindowStyle 'Hidden'
+            if ( -not $p.WaitForExit( 600000 ) ) { try { $p.Kill() } catch { } }
+            Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
+
+            if ( @( Get-ChildItem -LiteralPath $dest -Filter '*.inf' -File -Recurse -ErrorAction SilentlyContinue ).Count -eq 0 ) {
+                Remove-Item -LiteralPath $dest -Recurse -Force -ErrorAction SilentlyContinue
+                $failed += "$( $sp.Name ) (no driver inside)"
+                continue
+            }
+            "$( $sp.Name ) - $( Get-Date -Format 'yyyy-MM-dd' )" | Set-Content -LiteralPath ( Join-Path $dest 'cps-done.txt' ) -Encoding 'UTF8'
+            $fetched++
+        }
+
+        # Drop versions HP have since replaced, so Setup only sees current ones.
+        $keep = @( $paqs | ForEach-Object { $_.Id } )
+        Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $keep -notcontains $_.Name } |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+
+        $names = ( $paqs | ForEach-Object { $_.Name } ) -join ', '
+        if ( $failed.Count -gt 0 ) {
+            $out += @{ Name = $label; Result = "not all fetched: $( $failed -join ', ' )"; Level = 'WARN' }
+        } elseif ( $fetched -gt 0 ) {
+            $out += @{ Name = $label; Result = "updated: $names"; Level = 'OK' }
+        } else {
+            $out += @{ Name = $label; Result = "already current: $names"; Level = 'SKIP' }
+        }
+    }
+    return $out
+}
+
+
+function Add-CPSHPModelToStick {
+    <#
+        Adds this laptop's model to the stick's HPModels list (CPS-Local.ps1)
+        if it is not there yet, so the next menu option 3 fetches its Wi-Fi
+        driver for Windows Setup. Best effort: a read-only stick just skips it.
+    #>
+    param( [hashtable] $Hardware )
+    if ( -not $Hardware.PlatformId -or "$( $Hardware.PlatformId )" -notmatch '^[0-9A-Fa-f]{4}$' ) { return }
+    $id = "$( $Hardware.PlatformId )".ToUpperInvariant()
+    $cfg = $script:CPSConfigCache
+    if ( -not $cfg ) { return }
+    $list = @( Get-CPSHPModelList -Config $cfg )
+    if ( @( $list | Where-Object { $_.Id -eq $id } ).Count -gt 0 ) { return }
+
+    $list += [ordered] @{ Id = $id; Name = "$( $Hardware.Model )" }
+    $systemDir = Join-Path $script:CPSRoot 'System'
+    try {
+        if ( Set-CPSLocalSetting -SystemDir $systemDir -Key 'HPModels' -Value @( $list ) ) {
+            $cfg.HPModels = @( $list )
+            Write-CPSLog "New HP model - added $( $Hardware.Model ) ($id) to this stick's HP laptops list. Run menu option 3 to fetch its Wi-Fi driver for Windows Setup." -Level 'INFO'
+        }
+    } catch { }
 }

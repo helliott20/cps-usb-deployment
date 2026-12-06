@@ -111,6 +111,7 @@ CPS laptops are **HP ProBook 4 G1ah 14** (AMD). On a clean Windows install the s
 - SoftPaqs are cached on the stick per HP platform ID, so stick clones carry them.
 - HPIA supports HP business models only; consumer HPs get Windows Update drivers instead (exit code 4096).
 - **Wi-Fi with no internet (Dec 2026).** A fresh Windows 11 install on the ProBook 4 G1ah has **no Wi-Fi driver**. HPIA's SoftPaqs are cached per platform on the stick; the first system setting of a build, when offline, unpacks those and installs them with `pnputil /add-driver /subdirs /install` before the Wi-Fi step. Harry chose this over keeping HP's 1.2 GB driver pack on the stick (briefly added, then removed): the first build of each model needs a cable or phone tethering.
+- **`$WinPEDriver$` (Dec 2026).** Option 3 (Refresh-Installers) fetches each model's WLAN/Ethernet SoftPaqs from HP's reference file (`hpia.hpcloud.hp.com/ref/<plat>/...cab`) into `<stick root>\$WinPEDriver$\HP <plat>\<spid>\`, SHA256-checked, stale ones pruned. Models = the `HPModels` list (per-stick, in CPS-Local.ps1, edited on the option 6 "HP laptops" tab; default 8DF7 in CPS-Config.ps1) plus any `Software\HP\SoftPaqs\<plat>` folder; HPIA runs add new models automatically. Harry rejected a hard-coded model list: it must stay editable, including typing a code in by hand.
 - Not done: putting the network drivers in `$WinPEDriver$` at the stick root so Windows Setup itself has Wi-Fi. Not needed while Wi-Fi is first used at first logon.
 
 ## Decisions worth not re-litigating

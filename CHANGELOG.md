@@ -9,6 +9,7 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ### Added
 - **Builds get Wi-Fi with no internet on HP models built before.** A fresh Windows install on the ProBook 4 G1ah has no Wi-Fi driver. A new first system setting, "HP drivers saved on this stick (incl. Wi-Fi)", installs the drivers HP Image Assistant saved on the stick during an earlier build of the same model, before the Wi-Fi step, when there is no internet. Menu option D does the same. The first build of each model still needs a cable or phone tethering.
+- **Wi-Fi during Windows Setup, from the stick.** Menu option 3 now downloads the Wi-Fi and network drivers for each HP model the stick knows about, straight from HP's list for that model, and unpacks them into `$WinPEDriver$` at the stick's root, where Windows Setup picks them up itself. New **HP laptops** tab in the settings window (option 6) lists those models: type a model code in with **Add...**, use **Add this laptop** on the laptop itself, or remove one. A build also adds a new HP model to the list by itself the first time it runs HP Image Assistant on it. The ProBook 4 G1ah 14 (8DF7) is there to start with.
 
 ## [1.1.0] - 2026-12-06
 

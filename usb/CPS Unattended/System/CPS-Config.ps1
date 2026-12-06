@@ -174,6 +174,22 @@ $CPSConfig = @{
     # cached usually takes 5-20 minutes.
     HPDriversTimeoutMinutes = 45
 
+    # The HP laptop models CPS uses. Edit the list in CPS MENU option 6
+    # ("HP laptops" tab), which also has a button to add the laptop you are
+    # sitting at. A build adds a new model here by itself the first time it
+    # runs HP Image Assistant on one.
+    #
+    # For each model, menu option 3 puts its Wi-Fi and Ethernet drivers in the
+    # $WinPEDriver$ folder at the root of the stick. Windows Setup installs
+    # them, so a fresh install has Wi-Fi from the start - it has no driver for
+    # the ProBooks' Wi-Fi otherwise. A few tens of MB per model.
+    #
+    # Id is HP's 4-character platform ID: the build log prints it
+    # ("platform 8DF7"), or on the laptop run (Get-CimInstance Win32_BaseBoard).Product
+    HPModels = @(
+        @{ Id = '8DF7'; Name = 'HP ProBook 4 G1ah 14 inch' }
+    )
+
 
     # =======================================================================
     # PATHS ON THE DEPLOYED MACHINE

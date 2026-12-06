@@ -274,6 +274,8 @@ function Show-CPSSettingsWindow {
     $config = & ( Join-Path $here 'CPS-Config.ps1' ) 3>$null
     $startNetworks = @( Get-CPSWifiNetworks -Config $config -IncludeDisabled )
     $startWifiText = ConvertTo-CPSLiteral -Value ( ConvertTo-CPSWifiSetting $startNetworks )
+    $startModels   = @( Get-CPSHPModelList -Config $config )
+    $startModelsText = ConvertTo-CPSLiteral -Value @( $startModels )
 
     $form = New-Object System.Windows.Forms.Form
     $form.Text            = 'CPS stick settings'
@@ -386,6 +388,81 @@ function Show-CPSSettingsWindow {
         'The clean-up (menu option 2) takes these networks off a laptop again.' )
     $wifiNote.ForeColor = [System.Drawing.Color]::DimGray
     $tabWifi.Controls.Add( $wifiNote )
+
+    # --- HP laptops ------------------------------------------------------------
+    $tabHp = New-Object System.Windows.Forms.TabPage
+    $tabHp.Text = 'HP laptops'
+    $tabHp.BackColor = [System.Drawing.Color]::White
+    $tabs.TabPages.Add( $tabHp )
+
+    $tabHp.Controls.Add( ( New-CPSControl 'Label' 10 10 580 36 'The HP models CPS uses. Menu option 3 puts each one''s Wi-Fi driver on this stick so Windows Setup has Wi-Fi straight away.' ) )
+
+    $hpList = New-CPSControl 'ListView' 10 50 470 250
+    $hpList.View          = 'Details'
+    $hpList.FullRowSelect = $true
+    $hpList.HideSelection = $false
+    $hpList.MultiSelect   = $false
+    [void] $hpList.Columns.Add( 'Model code', 90 )
+    [void] $hpList.Columns.Add( 'Name', 355 )
+    $tabHp.Controls.Add( $hpList )
+
+    $addModel = {
+        param( [string] $id, [string] $name )
+        $id = $id.Trim().ToUpperInvariant()
+        foreach ( $i in $hpList.Items ) {
+            if ( $i.Text -eq $id ) { $i.Selected = $true; $i.EnsureVisible(); return $false }
+        }
+        $item = New-Object System.Windows.Forms.ListViewItem( $id )
+        [void] $item.SubItems.Add( $name.Trim() )
+        [void] $hpList.Items.Add( $item )
+        $item.Selected = $true
+        $item.EnsureVisible()
+        return $true
+    }
+    foreach ( $m in $startModels ) { $null = & $addModel $m.Id $m.Name }
+
+    $btnHpThis = New-CPSControl 'Button' 490 50 100 42 'Add this laptop'
+    $btnHpAdd  = New-CPSControl 'Button' 490 98 100 28 'Add...'
+    $btnHpDel  = New-CPSControl 'Button' 490 132 100 28 'Remove'
+    foreach ( $b in $btnHpThis, $btnHpAdd, $btnHpDel ) { $tabHp.Controls.Add( $b ) }
+
+    $btnHpThis.Add_Click( {
+        $maker = ''; $model = ''; $board = ''
+        try { $cs = Get-CimInstance -ClassName 'Win32_ComputerSystem' -ErrorAction Stop; $maker = "$( $cs.Manufacturer )".Trim(); $model = "$( $cs.Model )".Trim() } catch { }
+        try { $board = "$( ( Get-CimInstance -ClassName 'Win32_BaseBoard' -ErrorAction Stop ).Product )".Trim() } catch { }
+        if ( $maker -notmatch '^(HP|Hewlett[- ]Packard)' -or $board -notmatch '^[0-9A-Fa-f]{4}$' ) {
+            [void] [System.Windows.Forms.MessageBox]::Show( $form, "This computer is not an HP laptop ($maker $model), so there is nothing to add.", 'HP laptops', 'OK', 'Information' )
+            return
+        }
+        if ( -not ( & $addModel $board $model ) ) {
+            [void] [System.Windows.Forms.MessageBox]::Show( $form, "$model ($( $board.ToUpperInvariant() )) is already in the list.", 'HP laptops', 'OK', 'Information' )
+        }
+    } )
+    $btnHpAdd.Add_Click( {
+        Add-Type -AssemblyName 'Microsoft.VisualBasic'
+        $id = [Microsoft.VisualBasic.Interaction]::InputBox(
+            "HP's 4-character model code, e.g. 8DF7.`r`n`r`nThe build log shows it as ""platform ...""; on the laptop itself, use Add this laptop instead.",
+            'Add an HP model', '' )
+        if ( -not $id ) { return }
+        if ( $id.Trim() -notmatch '^[0-9A-Fa-f]{4}$' ) {
+            [void] [System.Windows.Forms.MessageBox]::Show( $form, 'A model code is exactly 4 letters and numbers, like 8DF7.', 'HP laptops', 'OK', 'Warning' )
+            return
+        }
+        $name = [Microsoft.VisualBasic.Interaction]::InputBox( 'A name to recognise it by (optional), e.g. HP ProBook 4 G1ah 14', 'Add an HP model', '' )
+        $null = & $addModel $id $name
+    } )
+    $btnHpDel.Add_Click( {
+        if ( $hpList.SelectedItems.Count -eq 0 ) { return }
+        $item = $hpList.SelectedItems[0]
+        $answer = [System.Windows.Forms.MessageBox]::Show( $form, "Remove $( $item.Text ) $( $item.SubItems[1].Text ) from the list?", 'HP laptops', 'YesNo', 'Question' )
+        if ( $answer -eq 'Yes' ) { $hpList.Items.Remove( $item ) }
+    } )
+
+    $hpNote = New-CPSControl 'LinkLabel' 10 308 580 60 ( 'A build adds a new model here by itself the first time it runs HP Image Assistant on one, ' +
+        'so you only need this to get a model ready before its first build. Each model is a few tens of MB on the stick.' )
+    $hpNote.LinkArea = New-Object System.Windows.Forms.LinkArea( 0, 0 )
+    $hpNote.ForeColor = [System.Drawing.Color]::DimGray
+    $tabHp.Controls.Add( $hpNote )
 
     # --- Passwords ------------------------------------------------------------
     $tabPw = New-Object System.Windows.Forms.TabPage
@@ -504,6 +581,9 @@ function Show-CPSSettingsWindow {
         } )
         $wifi = ConvertTo-CPSWifiSetting $nets
         if ( ( ConvertTo-CPSLiteral -Value $wifi ) -cne $startWifiText ) { $changes['WifiNetworks'] = $wifi }
+
+        $models = @( foreach ( $i in $hpList.Items ) { [ordered] @{ Id = $i.Text; Name = $i.SubItems[1].Text } } )
+        if ( ( ConvertTo-CPSLiteral -Value @( $models ) ) -cne $startModelsText ) { $changes['HPModels'] = @( $models ) }
 
         $failed = @()
         foreach ( $key in $changes.Keys ) {
