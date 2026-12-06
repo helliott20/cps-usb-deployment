@@ -101,6 +101,8 @@ git push --follow-tags
 
 `New-Release.ps1` sets `System\VERSION`, dates the changelog section, runs the checks, commits and tags. Pushing the tag runs the **Release** workflow, which builds `CPS-Unattended-1.1.0.zip` and publishes it. Every stick picks it up the next time someone runs option 3 or 8.
 
+**No PC with git to hand?** Once `System\VERSION` and `CHANGELOG.md` on `main` say the new version, go to **Actions → Release → Run workflow** on GitHub and enter the version (e.g. `1.1.0`). It runs the same checks, creates the tag and publishes the release.
+
 Versions follow `MAJOR.MINOR.PATCH`: patch for fixes, minor for additions, major when people using the stick have to do something differently (for example, regenerate the answer file).
 
 ---
