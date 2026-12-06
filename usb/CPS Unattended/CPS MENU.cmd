@@ -73,7 +73,7 @@ REM  stick carry that file with them, so this only appears on a brand new one.
 if not exist "%ROOT%System\CPS-Local.ps1" (
   if exist "%ROOT%System\Setup-CPSStick.ps1" (
     cls
-    powershell.exe -ExecutionPolicy Bypass -NoProfile -File "%ROOT%System\Setup-CPSStick.ps1" -FirstRun
+    powershell.exe -ExecutionPolicy Bypass -NoProfile -STA -File "%ROOT%System\Setup-CPSStick.ps1" -FirstRun
   )
 )
 
@@ -138,7 +138,8 @@ echo     8   Update just the CPS scripts  ^(under a minute^)
 echo.
 echo   ----------------------------------------------------------
 echo.
-echo     6   Change settings          7   Read the instructions
+echo     6   Change settings  ^(passwords, Wi-Fi^)
+echo     7   Read the instructions
 echo.
 echo     0   Close this window
 echo.
@@ -238,7 +239,7 @@ echo.
 echo       - the CPS and Client user accounts
 echo       - the CPS wallpaper and lock screen
 echo       - the CPS power and update settings
-echo       - the saved CPS Wi-Fi password
+echo       - the CPS Wi-Fi networks and their passwords
 echo.
 echo     Installed software is left alone unless you say
 echo     otherwise when it asks.
@@ -309,7 +310,7 @@ echo       - C:\CPS\Recordings  ^(it asks first^)
 echo       - the recycle bin and the recent files lists
 echo.
 echo     Then it puts the CPS wallpaper, power settings, OBS
-echo     setup and folders back.
+echo     setup, Wi-Fi networks and folders back.
 echo.
 echo     It does NOT sign out of Office, Dropbox or Chrome, and
 echo     never touches Dropbox or OneDrive folders.
@@ -470,7 +471,7 @@ if not exist "%ROOT%System\Setup-CPSStick.ps1" (
   pause
   goto menu
 )
-powershell.exe -ExecutionPolicy Bypass -NoProfile -File "%ROOT%System\Setup-CPSStick.ps1"
+powershell.exe -ExecutionPolicy Bypass -NoProfile -STA -File "%ROOT%System\Setup-CPSStick.ps1"
 goto menu
 
 

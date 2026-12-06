@@ -1850,3 +1850,272 @@ $pinBlock
         Write-CPSLog 'Could not refresh the taskbar - it will be correct after the next sign-in' -Level 'WARN'
     }
 }
+
+
+# ---------------------------------------------------------------------------
+# WI-FI NETWORKS
+# ---------------------------------------------------------------------------
+#
+# The networks come from WifiNetworks in this stick's CPS-Local.ps1 (set with
+# CPS MENU.cmd option 6), so the passwords never go near GitHub. Each one is
+# added for all users and set to connect automatically, in list order.
+#
+# The answer file still adds "CPS Wi-Fi Network" during Windows Setup on a
+# fresh build. Adding it again here with the same name just replaces it.
+
+# Where the names of the networks this kit added are written down, so the
+# clean-up (menu option 2) can remove exactly those even if the stick it is
+# run from has a different list.
+$script:CPSWifiRecordFile = 'C:\CPS\wifi-networks.txt'
+
+# The network that older builds got from the answer file. Always removed by
+# the clean-up.
+$script:CPSLegacyWifiName = 'CPS Wi-Fi Network'
+
+function Get-CPSWifiNetworks {
+    <#
+        Returns the Wi-Fi networks in the settings, tidied up: each one has
+        Name, Password, Security (WPA2, WPA3 or Open), Hidden and Enabled.
+        Entries with no name are dropped. -IncludeDisabled keeps the ones
+        switched off in the settings window.
+    #>
+    param(
+        $Config = $script:CPSConfigCache,
+        [switch] $IncludeDisabled
+    )
+
+    $list = @()
+    if ( -not $Config ) { return $list }
+    foreach ( $n in @( $Config.WifiNetworks ) ) {
+        if ( -not ( $n -is [System.Collections.IDictionary] ) ) { continue }
+        $name = [string] $n['Name']
+        if ( [string]::IsNullOrWhiteSpace( $name ) ) { continue }
+        $password = [string] $n['Password']
+
+        $security = [string] $n['Security']
+        if ( $security -match 'open|none' )   { $security = 'Open' }
+        elseif ( $security -match 'wpa3|sae' ) { $security = 'WPA3' }
+        elseif ( $security -match 'wpa2|wpa' ) { $security = 'WPA2' }
+        elseif ( $password )                   { $security = 'WPA2' }
+        else                                   { $security = 'Open' }
+
+        $enabled = $true
+        if ( $n.Contains( 'Enabled' ) ) { $enabled = [bool] $n['Enabled'] }
+
+        $entry = [pscustomobject] @{
+            Name     = $name.Trim()
+            Password = $password
+            Security = $security
+            Hidden   = [bool] $n['Hidden']
+            Enabled  = $enabled
+        }
+        if ( $enabled -or $IncludeDisabled ) { $list += $entry }
+    }
+    return $list
+}
+
+function New-CPSWifiProfileXml {
+    <#
+        Builds the WLAN profile XML that netsh imports for one network.
+        Written with XmlWriter so a password containing & < > or quotes is
+        escaped properly.
+    #>
+    param( [Parameter( Mandatory )] $Network )
+
+    $ns = 'http://www.microsoft.com/networking/WLAN/profile/v1'
+    $settings = New-Object System.Xml.XmlWriterSettings
+    $settings.Indent   = $true
+    $settings.Encoding = New-Object System.Text.UTF8Encoding( $false )
+    $stream = New-Object System.IO.MemoryStream
+    $w = [System.Xml.XmlWriter]::Create( $stream, $settings )
+
+    $hex = ( [System.Text.Encoding]::UTF8.GetBytes( $Network.Name ) | ForEach-Object { $_.ToString( 'X2' ) } ) -join ''
+
+    $w.WriteStartDocument()
+    $w.WriteStartElement( 'WLANProfile', $ns )
+    $w.WriteElementString( 'name', $ns, $Network.Name )
+    $w.WriteStartElement( 'SSIDConfig', $ns )
+    $w.WriteStartElement( 'SSID', $ns )
+    $w.WriteElementString( 'hex', $ns, $hex )
+    $w.WriteElementString( 'name', $ns, $Network.Name )
+    $w.WriteEndElement()   # SSID
+    if ( $Network.Hidden ) { $w.WriteElementString( 'nonBroadcast', $ns, 'true' ) }
+    $w.WriteEndElement()   # SSIDConfig
+    $w.WriteElementString( 'connectionType', $ns, 'ESS' )
+    $w.WriteElementString( 'connectionMode', $ns, 'auto' )
+    $w.WriteStartElement( 'MSM', $ns )
+    $w.WriteStartElement( 'security', $ns )
+    $w.WriteStartElement( 'authEncryption', $ns )
+    switch ( $Network.Security ) {
+        'Open' { $auth = 'open';    $enc = 'none' }
+        'WPA3' { $auth = 'WPA3SAE'; $enc = 'AES' }
+        default { $auth = 'WPA2PSK'; $enc = 'AES' }
+    }
+    $w.WriteElementString( 'authentication', $ns, $auth )
+    $w.WriteElementString( 'encryption', $ns, $enc )
+    $w.WriteElementString( 'useOneX', $ns, 'false' )
+    $w.WriteEndElement()   # authEncryption
+    if ( $Network.Security -ne 'Open' ) {
+        $w.WriteStartElement( 'sharedKey', $ns )
+        $w.WriteElementString( 'keyType', $ns, 'passPhrase' )
+        $w.WriteElementString( 'protected', $ns, 'false' )
+        $w.WriteElementString( ( 'key' + 'Material' ), $ns, $Network.Password )
+        $w.WriteEndElement()   # sharedKey
+    }
+    $w.WriteEndElement()   # security
+    $w.WriteEndElement()   # MSM
+    $w.WriteEndElement()   # WLANProfile
+    $w.WriteEndDocument()
+    $w.Flush()
+    $w.Close()
+
+    return [System.Text.Encoding]::UTF8.GetString( $stream.ToArray() )
+}
+
+function Test-CPSWifiAvailable {
+    # $true if this machine has the Wi-Fi service running and a Wi-Fi adapter.
+    $svc = Get-Service -Name 'WlanSvc' -ErrorAction SilentlyContinue
+    if ( -not $svc ) { return $false }
+    if ( $svc.Status -ne 'Running' ) {
+        try { Start-Service -Name 'WlanSvc' -ErrorAction Stop } catch { return $false }
+    }
+    # NdisPhysicalMedium 9 is native 802.11, whatever language Windows is in.
+    $adapters = @( Get-NetAdapter -ErrorAction SilentlyContinue |
+                   Where-Object { $_.NdisPhysicalMedium -eq 9 -or $_.PhysicalMediaType -match '802\.11' } )
+    if ( $adapters.Count -gt 0 ) { return $true }
+    $out = & netsh.exe wlan show interfaces 2>&1 | Out-String
+    return ( $out -match '(?m)^\s*Name\s*:' )
+}
+
+function Test-CPSConnectedToInternet {
+    try {
+        $p = @( Get-NetConnectionProfile -ErrorAction Stop |
+                Where-Object { $_.IPv4Connectivity -eq 'Internet' -or $_.IPv6Connectivity -eq 'Internet' } )
+        return ( $p.Count -gt 0 )
+    } catch {
+        return $false
+    }
+}
+
+function Install-CPSWifiNetworks {
+    <#
+        Adds every enabled network from the settings to this laptop, then, if
+        the laptop is not already online, tries to connect to them in order
+        so the steps after this one (HP drivers) have internet.
+    #>
+    $networks = @( Get-CPSWifiNetworks )
+    if ( $networks.Count -eq 0 ) {
+        Write-CPSLog 'No Wi-Fi networks are set on this stick (CPS MENU option 6 adds them)' -Level 'SKIP'
+        return
+    }
+    if ( -not ( Test-CPSWifiAvailable ) ) {
+        Write-CPSLog 'This machine has no Wi-Fi adapter (or its driver is not installed yet) - Wi-Fi networks skipped' -Level 'SKIP'
+        return
+    }
+
+    $added  = @()
+    $failed = @()
+    foreach ( $net in $networks ) {
+        if ( $net.Security -ne 'Open' -and ( $net.Password.Length -lt 8 -or $net.Password.Length -gt 63 ) ) {
+            Write-CPSLog "Wi-Fi '$( $net.Name )': the password must be 8 to 63 characters - not added. Fix it with CPS MENU option 6." -Level 'WARN'
+            $failed += $net.Name
+            continue
+        }
+        # Windows\Temp rather than the user's temp folder: no spaces in the
+        # path for netsh to trip over, and only administrators can read it.
+        $file = Join-Path ( Join-Path $env:SystemRoot 'Temp' ) ( 'cps-wifi-' + [guid]::NewGuid().ToString( 'N' ) + '.xml' )
+        try {
+            [System.IO.File]::WriteAllText( $file, ( New-CPSWifiProfileXml -Network $net ), ( New-Object System.Text.UTF8Encoding( $false ) ) )
+            $out = & netsh.exe wlan add profile filename="$file" user=all 2>&1 | Out-String
+            if ( $LASTEXITCODE -eq 0 ) {
+                Write-CPSLog "Wi-Fi '$( $net.Name )' added ($( $net.Security ))" -Level 'OK'
+                $added += $net.Name
+            } else {
+                Write-CPSLog "Wi-Fi '$( $net.Name )' could not be added: $( $out.Trim() )" -Level 'WARN'
+                $failed += $net.Name
+            }
+        } finally {
+            # The file holds the password in plain text.
+            Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    # Remember what was added, for the clean-up.
+    if ( $added.Count -gt 0 ) {
+        try {
+            $dir = Split-Path -Parent $script:CPSWifiRecordFile
+            if ( -not ( Test-Path -LiteralPath $dir ) ) { New-Item -Path $dir -ItemType 'Directory' -Force | Out-Null }
+            $known = @()
+            if ( Test-Path -LiteralPath $script:CPSWifiRecordFile ) {
+                $known = @( Get-Content -LiteralPath $script:CPSWifiRecordFile -ErrorAction SilentlyContinue )
+            }
+            @( $known + $added | Where-Object { $_ } | Sort-Object -Unique ) |
+                Set-Content -LiteralPath $script:CPSWifiRecordFile -Encoding 'UTF8'
+        } catch { }
+    }
+
+    if ( $added.Count -eq 0 ) {
+        throw ( 'none of the Wi-Fi networks could be added ({0})' -f ( $failed -join ', ' ) )
+    }
+
+    # Already online (cable, or Windows connected by itself)? Done.
+    if ( Test-CPSConnectedToInternet ) {
+        Write-CPSLog 'Connected to the internet' -Level 'OK'
+        return
+    }
+
+    # Windows usually connects to an auto network within a few seconds.
+    for ( $i = 0; $i -lt 10; $i++ ) {
+        Start-Sleep -Seconds 2
+        if ( Test-CPSConnectedToInternet ) { Write-CPSLog 'Connected to the internet' -Level 'OK'; return }
+    }
+
+    foreach ( $name in $added ) {
+        Write-CPSLog "Trying to connect to '$name'..." -Level 'INFO'
+        $null = & netsh.exe wlan connect name="$name" 2>&1
+        for ( $i = 0; $i -lt 5; $i++ ) {
+            Start-Sleep -Seconds 2
+            if ( Test-CPSConnectedToInternet ) { Write-CPSLog "Connected to '$name'" -Level 'OK'; return }
+        }
+    }
+    Write-CPSLog 'Wi-Fi networks are saved, but none of them is in range right now - the laptop will join one when it is' -Level 'WARN'
+}
+
+function Remove-CPSWifiNetworks {
+    <#
+        Removes the Wi-Fi networks this kit added: the ones written down when
+        they were added, the ones on this stick, and the old answer-file
+        network. Other saved networks are left alone.
+    #>
+    param( [switch] $WhatIf )
+
+    $names = @( $script:CPSLegacyWifiName )
+    if ( Test-Path -LiteralPath $script:CPSWifiRecordFile ) {
+        $names += @( Get-Content -LiteralPath $script:CPSWifiRecordFile -ErrorAction SilentlyContinue )
+    }
+    $names += @( Get-CPSWifiNetworks -IncludeDisabled | ForEach-Object { $_.Name } )
+    $names = @( $names | Where-Object { $_ } | ForEach-Object { $_.Trim() } | Sort-Object -Unique )
+
+    if ( -not ( Get-Service -Name 'WlanSvc' -ErrorAction SilentlyContinue ) ) {
+        Write-CPSLog 'No Wi-Fi on this machine' -Level 'SKIP'
+        return
+    }
+
+    $removed = 0
+    foreach ( $name in $names ) {
+        $null = & netsh.exe wlan show profiles name="$name" 2>&1
+        if ( $LASTEXITCODE -ne 0 ) { continue }
+        if ( $WhatIf ) {
+            Write-CPSLog "WOULD REMOVE saved Wi-Fi '$name'" -Level 'INFO'
+            continue
+        }
+        $null = & netsh.exe wlan delete profile name="$name" 2>&1
+        if ( $LASTEXITCODE -eq 0 ) {
+            Write-CPSLog "Removed saved Wi-Fi '$name' (and its password)" -Level 'OK'
+            $removed++
+        } else {
+            Write-CPSLog "Could not remove saved Wi-Fi '$name'" -Level 'WARN'
+        }
+    }
+    if ( $removed -eq 0 -and -not $WhatIf ) { Write-CPSLog 'No CPS Wi-Fi networks saved' -Level 'SKIP' }
+}

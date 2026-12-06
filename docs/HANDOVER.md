@@ -197,7 +197,7 @@ Note the HKCU pass only cleans the account **running handback**. If the deploy w
 - Builds happen in the warehouse, WiFi available
 - Laptops are Windows 11 **Pro**
 - Accounts: `CPS` (admin, password set per stick in `CPS-Local.ps1`, never in the repo) and `Client` (standard, no password)
-- Wi-Fi profile `CPS Wi-Fi Network` is embedded in the answer file
+- Wi-Fi profile `CPS Wi-Fi Network` is embedded in the answer file. Since December 2026 each stick also has its own list of networks (`WifiNetworks` in `CPS-Local.ps1`, set in option 6), which the "Wi-Fi networks from this stick" step adds on every build, sub-hire and reset, and handback removes
 - Answer file settings URL is in a comment on **line 3** of `autounattend.xml`, and a redacted copy is in `answer-file/settings-url.redacted.txt`
 - Manual downloads (login-walled): Dante Controller ✅ present, Sennheiser WSM ✅ present
 - Recordings go to `C:\CPS\Recordings`; logs to `C:\CPS\Logs`

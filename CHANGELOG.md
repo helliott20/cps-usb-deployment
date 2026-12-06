@@ -11,6 +11,12 @@ Add each change under **Unreleased** as you make it. `tools/New-Release.ps1` tur
 - **HP drivers via HP Image Assistant.** New first system setting, "HP drivers (HP Image Assistant)", on by default for CPS builds and off for sub-hires. On an HP laptop it runs HPIA silently for the Drivers category only, keeps the downloaded driver packs on the stick per model (`Software\HP\SoftPaqs\<platform id>\`), restarts the Windows audio services afterwards, and logs every driver installed, any device still without a working driver, and the sound drivers with versions. Does nothing on other makes. Consumer HP models HPIA does not support fall back to drivers from Windows Update. Fixes the HP ProBook 4 G1ah sound that only worked after opening the Sound dialog (its AMD audio co-processor, Fortemedia and Realtek drivers come from HP's audio SoftPaq).
 - Menu option 3 keeps HP Image Assistant itself current on the stick (`Software\HP\HPIA\`).
 - New settings `HPDrivers`, `HPDriversCategory` and `HPDriversTimeoutMinutes`.
+- **Several Wi-Fi networks per stick.** New setting `WifiNetworks` in the stick's `CPS-Local.ps1`, and a new first system setting, "Wi-Fi networks from this stick", on for builds, sub-hires and resets. It saves each enabled network on the laptop for all users (WPA2, WPA3 or open, hidden or not), set to connect automatically, then joins the first one in range so the HP drivers step has internet. Skipped on a machine with no Wi-Fi. The networks it adds are written to `C:\CPS\wifi-networks.txt`.
+- **Settings window for menu option 6** (and a new stick's first run). Tabs for Wi-Fi networks (add, edit, remove, reorder, switch off), the admin password and GitHub token, and the common build options (zero touch, picker countdown, HP drivers, online top-up, release or test updates). Only settings that were changed are saved. Falls back to the text menu if the window cannot open (`Setup-CPSStick.ps1 -Console`).
+
+### Changed
+- Cleaning a laptop (option 2) removes every Wi-Fi network the kit added, not just `CPS Wi-Fi Network`.
+- `CPS-Local.ps1` is edited with PowerShell's own parser, so a setting written over several lines by hand is replaced whole, and the file is only written if the result still loads. Curly quotes in a password are now escaped too.
 
 ## [1.0.0] - 2026-12-06
 

@@ -26,4 +26,9 @@
     # Only needed if the GitHub repository is private. A fine-grained token
     # with read-only access to Contents on that one repository.
     GitHubToken = ''
+
+    # Wi-Fi networks put on laptops, tried in this order. Easiest to set with
+    # CPS MENU.cmd option 6. Written by hand, each one looks like:
+    #   @{ Name = 'CPS Wi-Fi Network'; Password = 'CHANGE_ME'; Security = 'WPA2'; Hidden = $false; Enabled = $true }
+    WifiNetworks = @()
 }

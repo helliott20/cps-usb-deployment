@@ -122,6 +122,33 @@ $CPSConfig = @{
 
 
     # =======================================================================
+    # WI-FI NETWORKS
+    # =======================================================================
+    # The Wi-Fi networks the "Wi-Fi networks from this stick" step saves on a
+    # laptop. Laptops join them automatically, trying them in this order.
+    #
+    # The passwords are secrets, so the list is deliberately EMPTY here. Set
+    # it per stick with CPS MENU.cmd option 6, which saves it in
+    # CPS-Local.ps1. Written out by hand it looks like this:
+    #
+    #   WifiNetworks = @(
+    #       @{ Name = 'CPS Wi-Fi Network'; Password = 'CHANGE_ME'; Security = 'WPA2'; Hidden = $false; Enabled = $true }
+    #       @{ Name = 'My home network'; Password = 'CHANGE_ME'; Security = 'WPA2'; Hidden = $false; Enabled = $true }
+    #   )
+    #
+    #   Name      the network name (SSID), exactly as it appears in Windows
+    #   Security  'WPA2' (almost every network, including WPA2/WPA3 mixed),
+    #             'WPA3' (WPA3-only networks) or 'Open' (no password)
+    #   Hidden    $true if the network does not broadcast its name
+    #   Enabled   $false keeps it in the list but leaves it off laptops
+    #
+    # A fresh CPS build also gets "CPS Wi-Fi Network" from the answer file
+    # during Windows Setup. That still works as before; a network here with
+    # the same name simply replaces it.
+    WifiNetworks = @()
+
+
+    # =======================================================================
     # HP DRIVERS (HP IMAGE ASSISTANT)
     # =======================================================================
     # The "HP drivers" step of a build. On an HP laptop it runs HP Image
@@ -235,7 +262,7 @@ $CPSConfig = @{
 
     # Which settings tasks are put back afterwards, by Key from
     # Get-CPSTweakCatalog in CPS-AppCatalog.ps1.
-    ResetTasks = @( 'Folders', 'Power', 'NoScreensaver', 'WindowsUpdate', 'Wallpaper', 'ObsSettings', 'Firewall', 'DisableAI' )
+    ResetTasks = @( 'Wifi', 'Folders', 'Power', 'NoScreensaver', 'WindowsUpdate', 'Wallpaper', 'ObsSettings', 'Firewall', 'DisableAI' )
 
 
     # =======================================================================
