@@ -15,6 +15,13 @@ on:
     tags: [ 'v*.*.*' ]
   release:
     types: [ published ]
+  # Or by hand: Actions -> Release -> Run workflow, with the version that is
+  # already in System/VERSION. Creates the tag and the release.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release, e.g. 1.2.0 (must match System/VERSION)'
+        required: true
 
 permissions:
   contents: write
@@ -22,12 +29,14 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Test the kit (Windows PowerShell 5.1)
         shell: powershell
-        run: .\tools\Test-Kit.ps1 -Tag "${{ github.ref_name }}"
+        run: .\tools\Test-Kit.ps1 -Tag "$env:TAG"
 
       - name: Build the package
         id: build
@@ -48,12 +57,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = '${{ github.ref_name }}'
+          $tag = $env:TAG
           $zip = '${{ steps.build.outputs.zip }}'
           gh release view $tag *> $null
           if ( $LASTEXITCODE -eq 0 ) {
             gh release upload $tag $zip --clobber
           } else {
-            gh release create $tag $zip --title $tag --notes-file release-notes.md
+            gh release create $tag $zip --title $tag --notes-file release-notes.md --target '${{ github.sha }}'
           }
           if ( $LASTEXITCODE -ne 0 ) { exit 1 }
