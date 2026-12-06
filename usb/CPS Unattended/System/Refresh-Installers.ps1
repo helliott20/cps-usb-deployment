@@ -413,17 +413,9 @@ if ( ( Get-Command 'Update-CPSHPIAOnStick' -ErrorAction SilentlyContinue ) -and
     Write-Item -Name $hp.Name -Message $hp.Result -Level $hp.Level
     $summary += $hp
 
-    # Full driver packs, so a build gets Wi-Fi with no internet.
-    if ( Get-Command 'Update-CPSHPDriverPacksOnStick' -ErrorAction SilentlyContinue ) {
-        foreach ( $dp in @( Update-CPSHPDriverPacksOnStick -Platforms @( $config.HPDriverPackPlatforms ) -Force:$Force ) ) {
-            Write-Item -Name $dp.Name -Message $dp.Result -Level $dp.Level
-            $summary += $dp
-        }
-    }
-
     $models = @( Get-ChildItem -LiteralPath ( Join-Path $script:HPDir 'SoftPaqs' ) -Directory -ErrorAction SilentlyContinue )
     if ( $models.Count -gt 0 ) {
-        Write-Item -Name 'HP driver packs' -Message "cached for $( $models.Count ) model(s): $( ( $models | ForEach-Object { $_.Name } ) -join ', ' )" -Level 'INFO'
+        Write-Item -Name 'HP saved drivers' -Message "saved for $( $models.Count ) model(s): $( ( $models | ForEach-Object { $_.Name } ) -join ', ' )" -Level 'INFO'
     }
 }
 
