@@ -561,6 +561,23 @@ function Get-CPSTweakCatalog {
 
     $tweaks = @()
 
+    # First, so a restart prompt from a driver never lands half way through
+    # the other settings, and so the log shows the hardware state up front.
+    # Does nothing on a laptop that is not an HP.
+    $tweaks += @{
+        Key     = 'HPDrivers'
+        Name    = 'HP drivers (HP Image Assistant)'
+        Default = $true
+        SubHire = $false   # not our laptop - the hire company manage its drivers
+        Notes   = 'HP laptops only; skipped on anything else. Runs HP Image Assistant silently to install the drivers HP recommend for this exact model (drivers only - no BIOS, firmware or HP software). Fixes the HP sound problem where audio only works after opening the Sound dialog. Needs internet; driver packs are kept on the USB so the next build of the same model is faster. Consumer HP models that HPIA does not support get their drivers from Windows Update instead.'
+        Action  = {
+            if ( -not ( Get-Command 'Install-CPSHPDrivers' -ErrorAction SilentlyContinue ) ) {
+                throw 'CPS-Drivers.ps1 is missing from the System folder - run menu option 8 to update the stick'
+            }
+            Install-CPSHPDrivers
+        }
+    }
+
     $tweaks += @{
         Key     = 'Power'
         Name    = 'Power settings (never sleep or blank)'

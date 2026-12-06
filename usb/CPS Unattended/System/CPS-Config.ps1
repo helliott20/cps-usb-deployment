@@ -122,6 +122,33 @@ $CPSConfig = @{
 
 
     # =======================================================================
+    # HP DRIVERS (HP IMAGE ASSISTANT)
+    # =======================================================================
+    # The "HP drivers" step of a build. On an HP laptop it runs HP Image
+    # Assistant silently and installs the drivers HP recommend for that exact
+    # model. On anything else it does nothing.
+    #
+    # This is the one part of a build that uses the internet even though
+    # OnlineTopUp is off: which drivers a laptop needs depends on the exact
+    # hardware, and HP's tool has to look that up. With no internet the step
+    # says so and is skipped; tick only "HP drivers" and run it again once the
+    # laptop is on Wi-Fi.
+    #
+    # Driver packs it downloads are kept on the USB in Software\HP\SoftPaqs\,
+    # one folder per model, so the next build of that model is quicker.
+    HPDrivers = $true
+
+    # What HPIA installs. 'Drivers' only is deliberate: BIOS and firmware
+    # updates can restart the laptop mid-build, and 'Software' adds HP's own
+    # apps. Comma-separate to add more, e.g. 'Drivers,Firmware'.
+    HPDriversCategory = 'Drivers'
+
+    # Give up on HPIA after this long. A first run on a model with nothing
+    # cached usually takes 5-20 minutes.
+    HPDriversTimeoutMinutes = 45
+
+
+    # =======================================================================
     # PATHS ON THE DEPLOYED MACHINE
     # =======================================================================
     CPSDataRoot   = 'C:\CPS'
