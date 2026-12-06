@@ -240,3 +240,110 @@ function ConvertFrom-CPSAnswerTemplate {
     if ( $xml.DocumentElement.LocalName -ne 'unattend' ) { throw 'The result is not a Windows answer file.' }
     return $text
 }
+
+
+# ===========================================================================
+# STICK WI-FI DURING WINDOWS SETUP
+# ===========================================================================
+# The answer file only holds one Wi-Fi network (the CPS one, from
+# schneegans.de). To have Windows Setup join any network on the stick's own
+# list (menu option 6) before its "connect you to a network" screen, the
+# answer file's specialize pass runs System\Add-CPSWifi.ps1 from the stick.
+# Only that call goes in the answer file: the passwords stay in CPS-Local.ps1.
+
+$CPSWifiHookScript = 'Add-CPSWifi.ps1'
+
+function Get-CPSWifiHookCommand {
+    # Under 259 characters, the limit for a RunSynchronousCommand Path.
+    $file = '%d:\CPS Unattended\System\' + $CPSWifiHookScript
+    return ( 'cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist "{0}" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $file )
+}
+
+function Test-CPSAnswerWifiHook {
+    param( [string] $Text )
+    return $Text.Contains( $CPSWifiHookScript )
+}
+
+function Add-CPSAnswerWifiHook {
+    <#
+        Adds the Add-CPSWifi.ps1 call to an answer file's specialize pass.
+        Returns the new text, or the same text if it is already there.
+        Throws if the file is not a Windows answer file.
+    #>
+    param( [string] $Text )
+
+    if ( Test-CPSAnswerWifiHook $Text ) { return $Text }
+
+    $u   = 'urn:schemas-microsoft-com:unattend'
+    $wcm = 'http://schemas.microsoft.com/WMIConfig/2002/State'
+    $xml = New-Object System.Xml.XmlDocument
+    $xml.PreserveWhitespace = $true
+    $xml.LoadXml( $Text )
+    if ( $xml.DocumentElement.LocalName -ne 'unattend' ) { throw 'Not a Windows answer file.' }
+    $nsm = New-Object System.Xml.XmlNamespaceManager( $xml.NameTable )
+    $nsm.AddNamespace( 'u', $u )
+
+    $settings = $xml.SelectSingleNode( "/u:unattend/u:settings[@pass='specialize']", $nsm )
+    if ( -not $settings ) {
+        $settings = $xml.CreateElement( 'settings', $u )
+        $settings.SetAttribute( 'pass', 'specialize' )
+        [void] $xml.DocumentElement.AppendChild( $settings )
+    }
+    $comp = $settings.SelectSingleNode( "u:component[@name='Microsoft-Windows-Deployment']", $nsm )
+    if ( -not $comp ) {
+        $comp = $xml.CreateElement( 'component', $u )
+        foreach ( $a in @( @( 'name', 'Microsoft-Windows-Deployment' ), @( 'processorArchitecture', 'amd64' ),
+                           @( 'publicKeyToken', '31bf3856ad364e35' ), @( 'language', 'neutral' ), @( 'versionScope', 'nonSxS' ) ) ) {
+            $comp.SetAttribute( $a[0], $a[1] )
+        }
+        [void] $settings.AppendChild( $comp )
+    }
+    $run = $comp.SelectSingleNode( 'u:RunSynchronous', $nsm )
+    if ( -not $run ) {
+        $run = $xml.CreateElement( 'RunSynchronous', $u )
+        [void] $comp.AppendChild( $run )
+    }
+
+    # Last, after schneegans' own specialize commands.
+    $max = 0
+    foreach ( $o in $run.SelectNodes( 'u:RunSynchronousCommand/u:Order', $nsm ) ) {
+        $n = 0
+        if ( [int]::TryParse( $o.InnerText.Trim(), [ref] $n ) -and $n -gt $max ) { $max = $n }
+    }
+
+    $cmd = $xml.CreateElement( 'RunSynchronousCommand', $u )
+    $action = $xml.CreateAttribute( 'wcm', 'action', $wcm )
+    $action.Value = 'add'
+    [void] $cmd.Attributes.Append( $action )
+    foreach ( $pair in @( @( 'Order', [string] ( $max + 1 ) ), @( 'Path', ( Get-CPSWifiHookCommand ) ), @( 'Description', 'CPS: Wi-Fi networks from the stick' ) ) ) {
+        $e = $xml.CreateElement( $pair[0], $u )
+        $e.InnerText = $pair[1]
+        [void] $cmd.AppendChild( $e )
+    }
+    [void] $run.AppendChild( $cmd )
+
+    $sw = New-Object System.IO.StringWriter
+    $xml.Save( $sw )
+    $out = $sw.ToString()
+    # StringWriter makes the declaration say utf-16; the file is saved as UTF-8.
+    return ( $out -replace '^(<\?xml[^>]*encoding=")utf-16(")', '${1}utf-8${2}' )
+}
+
+function Update-CPSAnswerFileWifi {
+    <#
+        Makes sure the answer file at $Path runs Add-CPSWifi.ps1 during setup.
+        Returns 'added', 'present' or 'missing' (no answer file). Throws on
+        any other problem; the file is only written if the result loads.
+    #>
+    param( [string] $Path )
+    if ( -not ( Test-Path -LiteralPath $Path ) ) { return 'missing' }
+    $text = [System.IO.File]::ReadAllText( $Path )
+    if ( Test-CPSAnswerWifiHook $text ) { return 'present' }
+    $new = Add-CPSAnswerWifiHook $text
+    $check = New-Object System.Xml.XmlDocument
+    $check.LoadXml( $new )
+    $attr = ( Get-Item -LiteralPath $Path -Force ).Attributes
+    if ( $attr -band [System.IO.FileAttributes]::ReadOnly ) { & attrib.exe -R $Path 2>&1 | Out-Null }
+    [System.IO.File]::WriteAllText( $Path, $new, ( New-Object System.Text.UTF8Encoding( $false ) ) )
+    return 'added'
+}

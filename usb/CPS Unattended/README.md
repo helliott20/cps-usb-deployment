@@ -333,7 +333,8 @@ Each stick carries its own list of Wi-Fi networks, set in **`CPS MENU.cmd` optio
 - The first system setting, **Wi-Fi networks from this stick**, saves every ticked network on the laptop for all users, set to connect automatically, and joins the first one in range so the HP drivers step after it has internet. It runs on builds, sub-hires and resets (option R).
 - **Clean a laptop (option 2) removes them again**: the networks the build wrote down in `C:\CPS\wifi-networks.txt`, every network on the stick doing the clean-up, and the old `CPS Wi-Fi Network`.
 - The passwords are kept in plain text in `System\CPS-Local.ps1` on the stick (laptops need the real password), never on GitHub. **Copies of the stick get the list too**, so take a home network off (or untick it) before a stick is copied for staff.
-- A fresh build still gets `CPS Wi-Fi Network` from the answer file during Windows Setup, as before. If the same name is on the stick's list it simply replaces it.
+- **Windows Setup joins them too**, before its "connect you to a network" screen. Choosing **Save** in option 6 adds a call to `System\Add-CPSWifi.ps1` to the stick's `autounattend.xml` (once; the passwords stay in `CPS-Local.ps1`). Option 4 warns if a stick's answer file does not have it yet. Setup's log is `C:\CPS\Logs\CPS-SetupWifi.log`.
+- The answer file's own `CPS Wi-Fi Network` still works as before. If the same name is on the stick's list it simply replaces it.
 - Security: **WPA2 / WPA3** suits almost every network, including mixed WPA2/WPA3 routers. Pick **WPA3 only** for a WPA3-only network, or **Open** for one with no password.
 
 ### HP laptops and drivers

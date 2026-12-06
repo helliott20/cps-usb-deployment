@@ -1013,6 +1013,19 @@ if ( $answerPending ) {
     Write-CPSAnswerFile -SystemDir $newSystem -Destination $newAnswer
 }
 
+# Whichever way the answer file arrived, have Windows Setup join the stick's
+# own Wi-Fi networks too (see Add-CPSAnswerWifiHook in CPS-AnswerFile.ps1).
+if ( ( Test-Path -LiteralPath $newAnswer ) -and ( Get-Command 'Update-CPSAnswerFileWifi' -ErrorAction 'SilentlyContinue' ) ) {
+    try {
+        if ( ( Update-CPSAnswerFileWifi -Path $newAnswer ) -eq 'added' ) {
+            Write-Say 'Answer file: Windows Setup will now join this stick''s Wi-Fi networks.' 'Green'
+        }
+    } catch {
+        Write-Say "Could not add the stick's Wi-Fi networks to the answer file: $( $_.Exception.Message )" 'Yellow'
+        Write-Say 'Open option 6 on the new stick and choose Save to try again.' 'DarkGray'
+    }
+}
+
 
 # --- 7. Installers ---------------------------------------------------------------
 Write-Step '7. Software for the stick'
