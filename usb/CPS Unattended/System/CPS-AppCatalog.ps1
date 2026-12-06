@@ -584,7 +584,7 @@ function Get-CPSTweakCatalog {
             if ( -not ( Get-Command 'Install-CPSHPDrivers' -ErrorAction SilentlyContinue ) ) {
                 throw 'CPS-Drivers.ps1 is missing from the System folder - run menu option 8 to update the stick'
             }
-            Install-CPSHPDrivers
+            $null = Install-CPSHPDrivers
         }
     }
 

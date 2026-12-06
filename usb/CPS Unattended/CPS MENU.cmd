@@ -122,6 +122,11 @@ echo         Clears the last job's files and recordings and puts
 echo         the CPS settings back. Stays signed in to Office,
 echo         Dropbox and Chrome. A few minutes.
 echo.
+echo     D   Check the drivers on an HP laptop
+echo         Finds missing or out of date HP drivers, then asks
+echo         before installing them. Fixes sound that only works
+echo         after opening the Sound settings. Needs internet.
+echo.
 echo   ----------------------------------------------------------
 echo     UPDATING AND CHECKING THIS USB STICK   ^(office job^)
 echo   ----------------------------------------------------------
@@ -154,11 +159,12 @@ if !SWCOUNT! LSS 5 (
 
 REM  "choice" takes a single keypress. No typing, no Enter, and no way to
 REM  crash the script by entering a stray quote - which "set /p" allowed.
-choice /c 123456780R /n /m "     What would you like to do?  "
+choice /c 123456780RD /n /m "     What would you like to do?  "
 
 REM  choice returns 255 on an internal error and 0 on Ctrl+C. Neither should
 REM  be read as "the user picked option 0" and silently close the window.
 if errorlevel 255 goto menu
+if errorlevel 11 goto drivers
 if errorlevel 10 goto reset
 if errorlevel 9 goto end
 if errorlevel 8 goto updatescripts
@@ -290,6 +296,51 @@ if errorlevel 1 (
   echo.
   pause
 )
+goto menu
+
+
+REM ===========================================================================
+:drivers
+cls
+echo.
+echo   ==========================================================
+echo     CHECK THE DRIVERS ON AN HP LAPTOP
+echo   ==========================================================
+echo.
+echo     Asks HP which drivers this exact laptop should have, and
+echo     shows anything missing or out of date. Nothing is
+echo     installed until you say yes.
+echo.
+echo     Needs internet. The check takes a minute or two;
+echo     installing takes 5-20 minutes and may need a restart.
+echo.
+echo     Not for use while the laptop is running a show.
+echo.
+if "%ISADMIN%"=="0" (
+  echo     Windows will ask for permission first. Choose Yes.
+  echo.
+)
+echo   ----------------------------------------------------------
+pause
+cls
+if not exist "%ROOT%System\Check-CPSDrivers.ps1" (
+  echo     The driver check is missing. Run option 8 to update the
+  echo     scripts, or tell Harry.
+  pause
+  goto menu
+)
+powershell.exe -ExecutionPolicy Bypass -NoProfile -File "%ROOT%System\Check-CPSDrivers.ps1"
+if errorlevel 1 (
+  echo.
+  echo   ----------------------------------------------------------
+  echo     THAT DID NOT FINISH PROPERLY
+  echo   ----------------------------------------------------------
+  echo.
+  echo     Scroll up for the red or yellow lines.
+  echo     The log is in C:\CPS\Logs  ^(Drivers_ followed by the date^)
+  echo.
+)
+pause
 goto menu
 
 

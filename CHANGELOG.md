@@ -8,6 +8,7 @@ Add each change under **Unreleased** as you make it. `tools/New-Release.ps1` tur
 ## [Unreleased]
 
 ### Added
+- **Menu option D: check the drivers on an HP laptop.** For a laptop that is already set up. Asks HP Image Assistant what is missing or out of date, lists it with any device that has no working driver, and asks before installing. Logs to `C:\CPS\Logs\Drivers_<date>.log`.
 - **HP drivers via HP Image Assistant.** New first system setting, "HP drivers (HP Image Assistant)", on by default for CPS builds and off for sub-hires. On an HP laptop it runs HPIA silently for the Drivers category only, keeps the downloaded driver packs on the stick per model (`Software\HP\SoftPaqs\<platform id>\`), restarts the Windows audio services afterwards, and logs every driver installed, any device still without a working driver, and the sound drivers with versions. Does nothing on other makes. Consumer HP models HPIA does not support fall back to drivers from Windows Update. Fixes the HP ProBook 4 G1ah sound that only worked after opening the Sound dialog (its AMD audio co-processor, Fortemedia and Realtek drivers come from HP's audio SoftPaq).
 - Menu option 3 keeps HP Image Assistant itself current on the stick (`Software\HP\HPIA\`).
 - New settings `HPDrivers`, `HPDriversCategory` and `HPDriversTimeoutMinutes`.

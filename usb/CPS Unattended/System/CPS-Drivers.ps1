@@ -264,7 +264,7 @@ function Install-CPSWindowsUpdateDrivers {
         directly (no extra modules needed).
     #>
     [CmdletBinding()]
-    param()
+    param( [switch] $ListOnly )
 
     Write-CPSLog 'Asking Windows Update for drivers for this laptop instead (can take a few minutes)...' -Level 'INFO'
     try {
@@ -283,6 +283,7 @@ function Install-CPSWindowsUpdateDrivers {
             [void] $toGet.Add( $u )
             Write-CPSLog "  found: $( $u.Title )" -Level 'INFO'
         }
+        if ( $ListOnly ) { return }
 
         $dl = $session.CreateUpdateDownloader()
         $dl.Updates = $toGet
@@ -309,10 +310,17 @@ function Install-CPSWindowsUpdateDrivers {
 function Install-CPSHPDrivers {
     <#
         .SYNOPSIS
-        The "HP drivers" tick box. See the top of this file.
+        The "HP drivers" tick box, and menu option D. See the top of this file.
+
+        .PARAMETER ListOnly
+        Only work out what this laptop is missing and log it. Installs
+        nothing and downloads only HP's list for this model.
+
+        .OUTPUTS
+        @{ Code = HPIA exit code; Count = drivers recommended }
     #>
     [CmdletBinding()]
-    param()
+    param( [switch] $ListOnly )
 
     $cfg = $script:CPSConfigCache
     if ( $cfg -and $cfg.ContainsKey( 'HPDrivers' ) -and -not $cfg.HPDrivers ) {
@@ -389,7 +397,7 @@ function Install-CPSHPDrivers {
     # --- 4. Run it -----------------------------------------------------------
     $hpiaArgs = @(
         '/Operation:Analyze'
-        '/Action:Install'
+        "/Action:$( if ( $ListOnly ) { 'List' } else { 'Install' } )"
         "/Category:$category"
         '/Selection:All'
         '/Silent'
@@ -399,7 +407,11 @@ function Install-CPSHPDrivers {
         "/SoftpaqDownloadFolder:`"$cache`""
         "/SoftpaqExtractFolder:`"$extract`""
     )
-    Write-CPSLog "Running HP Image Assistant ($category). This usually takes 5-20 minutes..." -Level 'INFO'
+    if ( $ListOnly ) {
+        Write-CPSLog "Asking HP Image Assistant what this laptop is missing ($category). A minute or two..." -Level 'INFO'
+    } else {
+        Write-CPSLog "Running HP Image Assistant ($category). This usually takes 5-20 minutes..." -Level 'INFO'
+    }
     $started = Get-Date
     $p = Start-Process -FilePath $exe.FullName -ArgumentList $hpiaArgs -PassThru -WindowStyle 'Hidden'
     # Touch .Handle so ExitCode is still readable after the process ends.
@@ -419,13 +431,13 @@ function Install-CPSHPDrivers {
     Write-CPSLog "HP Image Assistant: $( $meaning.Text ) (code $code, $mins min)" -Level $meaning.Level
 
     # --- 5. What it did ------------------------------------------------------
-    Write-CPSHPIAReport -ReportFolder $report
+    $count = Write-CPSHPIAReport -ReportFolder $report
 
     if ( $code -eq 4096 ) {
-        Install-CPSWindowsUpdateDrivers
+        Install-CPSWindowsUpdateDrivers -ListOnly:$ListOnly
     }
 
-    Reset-CPSAudioServices
+    if ( -not $ListOnly ) { Reset-CPSAudioServices }
     Write-CPSDriverHealth
     Write-CPSLog "Full HP Image Assistant report and log: $report" -Level 'INFO'
 
@@ -433,6 +445,7 @@ function Install-CPSHPDrivers {
     Remove-Item -LiteralPath $extract -Recurse -Force -ErrorAction SilentlyContinue
 
     if ( $meaning.Level -eq 'FAIL' ) { throw $meaning.Text }
+    return @{ Code = [int] $code; Count = [int] $count }
 }
 
 
@@ -447,11 +460,12 @@ function Write-CPSHPIAReport {
 
     $json = Get-ChildItem -LiteralPath $ReportFolder -Filter '*.json' -File -Recurse -ErrorAction SilentlyContinue |
             Sort-Object -Property 'Length' -Descending | Select-Object -First 1
-    if ( -not $json ) { return }
+    if ( -not $json ) { return 0 }
+    $recs = @()
     try {
         $data = Get-Content -LiteralPath $json.FullName -Raw -Encoding UTF8 | ConvertFrom-Json
-        $recs = @( $data.HPIA.Recommendations )
-        if ( $recs.Count -eq 0 ) { return }
+        $recs = @( $data.HPIA.Recommendations | Where-Object { $_ } )
+        if ( $recs.Count -eq 0 ) { return 0 }
         foreach ( $r in $recs ) {
             $status = "$( $r.RecommendationValue )"
             if ( $r.Remediation -and $r.Remediation.Status ) { $status = "$( $r.Remediation.Status )" }
@@ -467,4 +481,5 @@ function Write-CPSHPIAReport {
     } catch {
         Write-CPSLog "Could not read the HPIA report - $( $_.Exception.Message )" -Level 'INFO'
     }
+    return $recs.Count
 }
