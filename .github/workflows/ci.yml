@@ -1,0 +1,17 @@
+name: Check
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+jobs:
+  test:
+    # Windows PowerShell 5.1 is what runs on the laptops, so the parse check
+    # runs there too - PowerShell 7 accepts syntax that 5.1 rejects.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the kit (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\tools\Test-Kit.ps1

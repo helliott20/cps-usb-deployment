@@ -1,0 +1,42 @@
+name: Release
+
+# Runs when a version tag is pushed (tools/New-Release.ps1 makes one).
+# Builds CPS-Unattended-<version>.zip and publishes it as a GitHub release,
+# which is what every stick downloads when it updates itself.
+
+on:
+  push:
+    tags: [ 'v*.*.*' ]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Test the kit (Windows PowerShell 5.1)
+        shell: powershell
+        run: .\tools\Test-Kit.ps1 -Tag "${{ github.ref_name }}"
+
+      - name: Build the package
+        id: build
+        shell: pwsh
+        run: ./tools/Build-Package.ps1 -Commit "${{ github.sha }}"
+
+      - name: Extract release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $version = '${{ steps.build.outputs.version }}'
+          $text = Get-Content CHANGELOG.md -Raw
+          $m = [regex]::Match( $text, "(?ms)^## \[$([regex]::Escape($version))\][^\n]*\n(.*?)(?=^## \[|\z)" )
+          $notes = if ( $m.Success ) { $m.Groups[1].Value.Trim() } else { "Release $version" }
+          Set-Content -Path release-notes.md -Value $notes
+
+      - name: Publish the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" "${{ steps.build.outputs.zip }}" --title "${{ github.ref_name }}" --notes-file release-notes.md

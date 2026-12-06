@@ -1,0 +1,21 @@
+# Everything runs on Windows. cmd.exe in particular breaks in strange ways
+# (labels and goto stop working) if a batch file has Unix line endings, so
+# check everything out with CRLF whatever machine it is cloned on.
+* text=auto eol=crlf
+
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+*.ps1  text eol=crlf
+*.xml  text eol=crlf
+*.md   text eol=crlf
+*.txt  text eol=crlf
+*.json text eol=crlf
+VERSION text eol=crlf
+
+# Except the git hook, which runs under Git for Windows' sh.
+tools/hooks/* text eol=lf
+
+*.jpg binary
+*.png binary
+*.ico binary
+*.zip binary

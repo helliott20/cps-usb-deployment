@@ -1,0 +1,360 @@
+# CPS Windows Deployment
+
+Builds a CPS show laptop from scratch, or sets up a sub-hire laptop that's come in from an external hire company.
+
+---
+
+## Just open `CPS MENU.cmd`
+
+That's the only file you need. Everything runs from there:
+
+```
+  ON A LAPTOP
+    1   Set up this laptop
+    2   Prepare this laptop to go back
+
+  IN THE OFFICE
+    3   Download the latest installers
+    4   Check this USB is ready to build from
+    5   Check what this network can reach
+    8   Update just the CPS scripts
+
+    6   Settings for this stick
+    7   Open the guide
+```
+
+It shows you the folder it's running from, which version of the scripts the stick has, and how many installers are staged — so if you're in the wrong copy of the folder, you'll see it before you start.
+
+**Everything else in this folder is machinery. Don't double-click the `.ps1` files** — Windows opens them in Notepad rather than running them.
+
+### The three jobs, in order
+
+| When | Do this |
+|---|---|
+| **Once, in the office** | Menu → **3**. Gets the latest scripts from GitHub, then downloads ~6 GB of software. |
+| **Every so often** | Menu → **3** again. Picks up new scripts and new software versions. |
+| **Every new laptop** | Boot from the USB. It builds itself. |
+| **A hire laptop arrives** | Plug USB in, Menu → **1**. |
+| **A hire laptop leaves** | Menu → **2**. Copy recordings off first. |
+
+### The one rule
+
+**Run the menu from the USB stick, not from a copy in Downloads.** The scripts work relative to where they sit, so running the refresh from the wrong folder downloads 6 GB into the wrong place. The menu warns you if it looks wrong.
+
+---
+
+## The idea in one paragraph
+
+Getting installers and installing them are separated into two stages. **Stage 1** runs in the office with internet and fills the `Software\` folder on the USB with the current version of everything. **Stage 2** runs on the laptop and installs from that folder — no internet needed. So you get "always the latest version" without the build depending on venue Wi-Fi, which is the thing that actually goes wrong on site.
+
+If the laptop *does* happen to have internet, Stage 2 quietly checks for anything newer and uses it. If not, it uses the USB copies and says so.
+
+---
+
+## What's in the folder
+
+What you see when you open the folder:
+
+| Item | What it's for |
+|---|---|
+| **`CPS MENU.cmd`** | **The only thing you need to open.** Everything runs from here. |
+| `README.md` | This guide. |
+| `autounattend.xml` | The answer file. **Belongs at the USB root**, one level up - it is staged here so it is easy to find. |
+| `Software\` | Where the installers live. About 6 GB once filled. |
+
+Everything else lives in a **hidden `System\` folder**: the scripts and the settings. It is hidden on purpose so nobody double-clicks a `.ps1` by accident and gets Notepad, or worse, edits one.
+
+To change settings, use **`CPS MENU.cmd` option 6**. To look inside, turn on **View > Show > Hidden items** in File Explorer.
+
+| Inside `System\` | What it's for |
+|---|---|
+| `CPS-Local.ps1` | **This stick's own settings**: the admin password, the GitHub token, and anything this stick does differently. Edited through menu option 6. Never uploaded, never replaced by an update, copied along with the stick. |
+| `CPS-Config.ps1` | The default settings, with an explanation of each. **Replaced by every update** - change a setting with option 6 instead. |
+| `VERSION` | Which version of the scripts this stick has. |
+| `Update-CPSKit.ps1` | Fetches newer scripts from GitHub (menu options 3 and 8). |
+| `Setup-CPSStick.ps1`, `CPS-LocalSettings.ps1` | The settings screen behind option 6, and the code that reads and writes `CPS-Local.ps1`. |
+| `CPS-AppCatalog.ps1` | The list of apps and settings tasks. Add a new one by copying a block. |
+| `Deploy-CPS.ps1` | The install engine and the picker window. |
+| `Refresh-Installers.ps1` | The downloader. |
+| `CPS-Download.ps1` | Shared download logic (version resolution, evergreen URLs). |
+| `CPS-Tasks.ps1` | Power settings, OBS config, wallpaper, accounts, firewall, AI, default browser. |
+| `Handback-CPS.ps1` | The clean-up logic. |
+| `CPS-DefaultApps.xml` | Makes Chrome the default browser. Read the comment inside before changing it. |
+| `Test-CPSUSB.ps1`, `Test-CPSNetwork.ps1` | The two checkers behind menu options 4 and 5. |
+| `Run-*.cmd` | Old direct entry points. Superseded by the menu; kept so nothing referencing them breaks. |
+
+The answer-file scripts, the handover notes and the developer docs live in the GitHub repository rather than on the stick.
+
+There is also a **hidden `Deploy-CPS.ps1` at the top level**. It is a short forwarder that calls the real one in `System\`. It exists because the answer file's first-logon hook looks for that exact path - **do not delete it.**
+
+Put the whole `CPS Unattended` folder in the root of the USB stick, alongside the Windows install files.
+
+> **Copying the folder?** Turn on **View > Show > Hidden items** in File Explorer first. With hidden items off, Explorer leaves `System\` behind and you get a folder that looks complete and does nothing. `CPS MENU.cmd` checks for this and tells you if it happened.
+
+---
+
+## First-time setup
+
+### 1. Fill the USB
+
+Plug the stick into an office PC with decent internet, open **`CPS MENU.cmd`** and choose **option 3**.
+
+First run takes 20–40 minutes, mostly the 4 GB Office payload. After that it's a few minutes — anything downloaded in the last 24 hours is skipped.
+
+It'll tell you at the end if anything failed. A failure isn't fatal: that app just keeps its previous version.
+
+### 2. Check the manual downloads
+
+Two apps can't be automated, and both are already in your folder:
+
+| App | Why it's manual | Where |
+|---|---|---|
+| **Dante Controller** | Audinate require an account to download | [my.audinate.com](https://my.audinate.com/support/downloads/dante-controller) |
+| **Sennheiser WSM** | Download link is a per-version GUID generated by the page | [sennheiser.com](https://www.sennheiser.com/en-gb/catalog/products/software/wireless-systems-manager/wsm-111113) |
+
+Drop the `.exe` anywhere under `Software\` — the script searches the whole tree and doesn't care about folder names or version numbers in the filename.
+
+> **Watch out:** some browsers save the Sennheiser installer as `.exe.bin`. Rename it back to `.exe` or it won't run. (Yours was already like this — I've renamed it.)
+
+Everything else — including **d&b ArrayCalc and R1**, which I'd assumed were behind a login wall — downloads automatically. They come straight off d&b's update server and contain proper MSIs.
+
+### 3. Build the answer file
+
+See the next section.
+
+---
+
+## Keeping the stick up to date
+
+The scripts live on GitHub. **Menu option 3** checks for a newer version of them first, installs it if there is one, and then downloads the software as before. **Option 8** does just the scripts, in under a minute.
+
+- It only replaces the scripts, the menu and this guide. **The installers in `Software\`, this stick's settings and `autounattend.xml` are never touched.**
+- No internet, or GitHub unreachable? It says so and carries on with the scripts already on the stick.
+- If the menu itself changed, it restarts itself once - that is expected.
+- The files it replaced are kept in a hidden `.previous-version` folder, in case a new version ever needs undoing.
+
+**Making more sticks:** copy a stick that is already set up, with hidden items showing. The copy gets the scripts, the software and the settings, and works straight away. Each stick updates itself independently.
+
+**A brand new stick** (no settings yet) asks for the CPS admin password the first time the menu opens. Press Enter to skip if you do not know it - everything except creating accounts on hire laptops works without it.
+
+---
+
+## Putting this into the Schneegans answer file
+
+You'll use the online editor rather than hand-editing XML, so you can regenerate later without losing anything.
+
+The files for this are in the GitHub repository, in the `answer-file` folder - not on the stick.
+
+**1.** Open your existing configuration. Your current `autounattend.xml` has the full settings URL embedded in a comment on its third line - copy the long `https://schneegans.de/windows/unattend-generator/?LanguageMode=...` link and paste it into your browser. That restores every setting you'd already chosen. If you do not have the file to hand, use `answer-file/settings-url.redacted.txt` from the repository and type the admin password and Wi-Fi key back in where it says `CHANGE_ME`.
+
+**2.** Scroll down to the **Scripts** section. It sits after the user accounts settings and before the AppLocker section.
+
+**3.** Find **`System` scripts** ("These scripts will run in the system context, before user accounts are created").
+
+- Set the script type dropdown to **`ps1`**
+- Paste in the entire contents of `answer-file/scripts/1 - System script.ps1`
+
+This applies the power settings and Windows Update rules early, so that even if something goes wrong later you're not left with a laptop that sleeps mid-show. It also installs Chrome and makes it the default browser - that has to happen here, before any user profile exists, or Windows will not permit it. The reasoning is in the comments in the script.
+
+**4.** Find **`FirstLogon` scripts** ("These scripts will run when the first user logs on").
+
+- Set the script type dropdown to **`ps1`**
+- Paste in the entire contents of `answer-file/scripts/2 - FirstLogon script.ps1`
+
+This is the one that installs your software. It searches every drive letter for `Deploy-CPS.ps1`, so it doesn't matter what letter the USB comes up as.
+
+**5.** Click **Download answer file** and save `autounattend.xml` to the root of your USB stick.
+
+**6.** Copy the whole `CPS Unattended` folder onto the same stick.
+
+The stick then looks like:
+
+```
+E:\
+├── autounattend.xml          <- from the generator
+├── sources\                  <- Windows install files
+├── boot\
+├── Start CPS.cmd             <- optional launcher, opens the menu
+└── CPS Unattended\
+    ├── CPS MENU.cmd          <- the only file to open
+    ├── README.md
+    ├── Deploy-CPS.ps1        <- hidden forwarder, do not delete
+    ├── System\               <- hidden, all the machinery
+    └── Software\             <- the installers
+```
+
+---
+
+## Zero touch vs the picker
+
+The default is set in `System\CPS-Config.ps1`:
+
+```powershell
+ZeroTouch = $false
+```
+
+To change it on one stick, open **`CPS MENU.cmd` option 6 → 3** and add `ZeroTouch = $true` to that stick's settings. To change it for every stick, change the default in the GitHub repository and publish a release.
+
+| Setting | What happens on a fresh Windows build |
+|---|---|
+| `$false` *(current)* | The picker appears with everything ticked and a 90-second countdown. Untick anything you don't want for that machine, or walk away and it starts on its own. |
+| `$true` | No picker. Installs everything and finishes on its own. Properly unattended. |
+
+The countdown stops the moment you click anything, so you won't get the build starting under you mid-tick.
+
+Change the countdown length with `PickerTimeoutSeconds`. Set it to `0` to wait forever.
+
+**Choosing option 1 from the menu always shows the picker**, regardless of this setting.
+
+---
+
+## Day-to-day use
+
+### Building a new CPS laptop
+
+Boot from the USB. Windows installs, you type the computer name when prompted, and at first logon the picker appears. Tick, Start, done.
+
+### Setting up a sub-hire laptop
+
+1. Plug the USB into the hire laptop
+2. Open `CPS Unattended`
+3. Choose **option 1**. Windows asks for administrator permission.
+4. Tick what that job needs, press Start
+
+The sub-hire defaults are deliberately different from a full build: **Office is off** (don't install Office on a machine you're giving back) and **Create CPS and Client accounts is on** (a hire laptop won't have them).
+
+Click any line in the window to see what it does in the panel at the bottom.
+
+### Giving a sub-hire laptop back
+
+1. **Copy any recordings off `C:\CPS\Recordings` first**
+2. Double-click **`CPS MENU.cmd`** and choose **option 2**
+
+It removes the CPS accounts and profiles, wallpaper and lock screen, power and update settings, firewall rules, the OBS profile, `C:\CPS`, and the saved CPS Wi-Fi password.
+
+It counts the recordings first and makes you type `DELETE` to confirm if it finds any. It leaves the software installed unless you run it with `-RemoveSoftware`.
+
+---
+
+## Before you trust it on a job
+
+Two things need one live test, because neither Audinate nor Sennheiser document a silent install switch.
+
+The script handles this by trying several common switches in turn and checking after each whether the app actually appeared — but you want to know it worked *before* you're relying on it.
+
+**Build one test machine and check:**
+
+1. Dante Controller is in Start menu, and the *Dante Discovery* and *Dante Control and Monitoring* services are running
+2. Sennheiser WSM opens
+
+If either failed, the deployment window will say so explicitly. Install it by hand, note which switch works, and add it to the `ArgsList` in `CPS-AppCatalog.ps1`. It'll then work silently on every machine after that.
+
+**Also worth checking on that first machine:**
+
+- Office activates when you sign in (see the note below)
+- OBS opens with the CPS scenes and records to `C:\CPS\Recordings`
+- The machine doesn't sleep after 20 minutes untouched
+
+---
+
+## Things worth knowing
+
+### Office and your personal Microsoft account
+
+You said normal personal Microsoft account, so it's configured as `O365HomePremRetail` (Microsoft 365 Personal/Family).
+
+Be aware of the licensing limit: **Personal allows one signed-in device at a time; Family allows six.** Across a fleet of show laptops that will get tight, and Office will start deactivating on the oldest machine. If that becomes a problem, a Microsoft 365 Business Standard subscription is the proper answer — change `OfficeProductId` (in the repository for every stick, or with option 6 for one) and re-run the refresh.
+
+Office installs but won't activate until someone signs in. That's expected.
+
+### Zoom auto-updates
+
+Zoom **removed** the ability to disable auto-update from the installer command line. Most guides online still list `ZoomAutoUpdate=false` — that no longer does anything. It's now controlled by the Enterprise Auto Update Policy in the Zoom web portal. Worth locking down there if you don't want Zoom updating itself before a show.
+
+### Your OBS scene collection
+
+The scenes reference **Blackmagic Web Presenter** hardware by USB device path. On a machine without that kit plugged in, the sources will show as missing — that's normal, not a broken deployment. They'll bind when the hardware's connected.
+
+Your `basic.ini` had recordings pointing at `C:\Users\cpshi\Videos`, which only exists on one machine. All three output paths (simple, advanced and FFmpeg) are now rewritten to `C:\CPS\Recordings`, which exists on every build and is writable by the non-admin Client account.
+
+### The wallpaper is set twice, on purpose
+
+Your answer file already sets the wallpaper, and so does the deploy script. That's deliberate, not an oversight:
+
+- **The answer file downloads the image from postimg.cc during Windows setup.** On a build with no internet that fails silently and you get no branding at all.
+- **The deploy script prefers a cached copy** at `Software\Branding\Wallpaper.jpg`, which menu option 3 now downloads for you. So branding works offline.
+- **Sub-hire laptops never touch the answer file**, so the deploy script is the only thing that brands them.
+
+On a fresh build with internet, both run and you get the same result — it's just set twice, which costs nothing.
+
+If you'd rather not have the duplication on fresh builds, untick "CPS wallpaper and lock screen" in the picker. Just don't do that on an offline build.
+
+### Chrome
+
+Deliberately downloaded directly from Google rather than through winget. The winget Chrome package hash goes stale every time Google ships a build, and the install then fails outright — a well-known and long-standing issue.
+
+### d&b ArrayCalc
+
+Needs a **Vulkan-capable GPU** from V12.0.3 onwards. Older or low-end laptops may need to stay on V11.8.1 — change the version in `CPS-AppCatalog.ps1` if you hit that.
+
+---
+
+## Adding a new app later
+
+In the GitHub repository, open `usb/CPS Unattended/System/CPS-AppCatalog.ps1`, copy an existing block, change the fields, and publish a release. Every stick picks it up at its next update. The picker builds itself from this list, so a new app appears automatically with no other changes.
+
+For anything with a stable download link:
+
+```powershell
+$apps += @{
+    Key         = 'MyApp'
+    Name        = 'My Application'
+    Category    = 'AV'              # Runtime, Core, AV, Audio, Office
+    Default     = $true             # ticked on a full build
+    SubHire     = $true             # ticked on a sub-hire
+    File        = 'MyApp.msi'
+    FilePattern = 'MyApp*.msi'
+    Source      = @{ Type = 'Direct'; Url = 'https://example.com/latest.msi' }
+    Install     = @{ Type = 'msi'; Args = '/qn /norestart' }
+    Detect      = { Test-Path "$env:ProgramFiles\MyApp\MyApp.exe" }
+    Notes       = 'Shown in the picker when you click this line.'
+}
+```
+
+Source types available: `Direct`, `GitHubLatest`, `AdobeReader`, `DbAudio`, `Manual`, `Office`.
+Install types: `msi`, `exe`, `exeTry`, `zipmsi`, `office`.
+
+---
+
+## If something goes wrong
+
+**Logs are at `C:\CPS\Logs\Deploy_<date>.log`** — every action, with the reason for each failure.
+
+| Symptom | Cause |
+|---|---|
+| "Could not confirm an internet connection" when you know you're online | Run **`Test-CPSNetwork.ps1`** — it tests every vendor individually and tells you what's actually blocked. Then use `.\Refresh-Installers.ps1 -SkipInternetCheck`. Usually DNS filtering, a proxy, or endpoint protection inspecting HTTPS. |
+| A build downloads software instead of using the USB copies | It only does that if an installer is **missing**, or older than `OnlineTopUpMaxAgeDays` (30) according to `Software\refresh-manifest.json`. If it's downloading things you know are on the stick, the manifest is missing — re-run menu option 3 to regenerate it, or set `OnlineTopUp = $false` for purely offline builds. |
+| Refresh sits for ages on ArrayCalc or R1 | d&b publish no "latest" link, so the script tries version numbers to find the newest. It's capped at 45 seconds each and shows what it's trying. To skip it entirely, set `DbAudioVersionProbe = $false` (option 6 → 3) — it then downloads the exact version pinned in `CPS-AppCatalog.ps1`. |
+| "COULD NOT FIND THE CPS DEPLOYMENT USB" at first logon | Stick was pulled during setup. Plug it back in, open `CPS MENU.cmd` and choose option 1. A note is left on the desktop. |
+| App shows `[NOT ON USB]` in the picker | Run menu option 3, or it's one of the two manual downloads. |
+| Office fails during refresh | Almost always the wrong `OfficeProductId` setting. |
+| "GitHub rejected the token" during an update | The token on this stick has expired. Make a new one and set it with option 6 → 2. Only applies if the repository is private. |
+| "Could not reach GitHub" during an update | No internet, or GitHub is blocked on this network. The stick keeps working with the scripts it has; try again elsewhere. |
+| "Could not create 'CPS' - no admin password is set" | This stick has no admin password saved. Option 6 → 1. |
+| "Installed but not detected" | The install probably worked; the detection path in the catalogue is wrong. Check by hand. |
+| Nothing happens on double-click | Open `CPS MENU.cmd`, not the scripts. It asks for admin itself. |
+| R1 or Dante see no devices | Firewall. Make sure the "AV network firewall rules" box was ticked. |
+| The folder looks empty apart from the menu | That is correct - the scripts are in a hidden `System\` folder. |
+| Menu says the System folder is missing | It was copied with hidden items turned off. Turn them on and copy again. |
+| Chrome is not the default browser on the CPS account | Only happens if the answer file was not regenerated after this change. Windows cannot be made to change it for an account that has already signed in. |
+
+**Useful command-line options:**
+
+```powershell
+.\Deploy-CPS.ps1 -Mode SubHire -WhatIf         # dry run, changes nothing
+.\Deploy-CPS.ps1 -Apps Chrome,Zoom             # just these two
+.\Deploy-CPS.ps1 -Mode Build -Unattended       # no picker, this once
+.\Refresh-Installers.ps1 -SkipOffice           # skip the slow 4GB bit
+.\Refresh-Installers.ps1 -Only ArrayCalc,R1    # refresh just these
+.\Handback-CPS.ps1 -WhatIf                     # see what handback would remove
+```

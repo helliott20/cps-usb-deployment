@@ -1,0 +1,35 @@
+#!/bin/sh
+# Stops a commit that would put a CPS secret on GitHub.
+# Turn it on once per clone:   git config core.hooksPath tools/hooks
+# (tools/Install-Hooks.ps1 does that for you.)
+
+fail=0
+
+# Paths contain spaces ("CPS Unattended"), so read them a line at a time.
+bad=$(git diff --cached --name-only --diff-filter=ACMR | while IFS= read -r f; do
+  case "$(basename "$f")" in
+    CPS-Local.ps1|autounattend.xml|latest-unattended.xml|"Settings URL.txt") echo "$f" ;;
+  esac
+done)
+if [ -n "$bad" ]; then
+  printf 'BLOCKED: %s holds secrets and must never be committed.\n' "$bad"; fail=1
+fi
+
+added=$(git diff --cached -U0 --diff-filter=ACMR | grep '^+' | grep -v '^+++')
+check() {
+  if printf '%s\n' "$added" | grep -Eq "$1"; then
+    echo "BLOCKED: this commit looks like it contains $2."; fail=1
+  fi
+}
+check "AdminAccountPassword[[:space:]]*=[[:space:]]*'[^']+'" "the admin password"
+check "GitHubToken[[:space:]]*=[[:space:]]*'[^']+'"          "a GitHub token"
+check "(ghp_|github_pat_|gho_|ghs_)[A-Za-z0-9_]{20,}"        "a GitHub token"
+check "AccountPassword[0-9]=[^&[:space:]C][^&[:space:]]*"     "a password in a schneegans URL"
+check "keyMaterial(>|%3E|&gt;)[^<%&C[:space:].]"                        "a Wi-Fi key"
+
+if [ $fail -ne 0 ]; then
+  echo "Put secrets in System/CPS-Local.ps1 on the stick instead (menu option 6)."
+  echo "If this is a false alarm: git commit --no-verify"
+  exit 1
+fi
+exit 0

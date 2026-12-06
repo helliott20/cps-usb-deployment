@@ -1,0 +1,37 @@
+# ---------------------------------------------------------------------------
+# SECRETS - these must never reach GitHub. tools/Test-Kit.ps1 and the
+# pre-commit hook both check for them too.
+# ---------------------------------------------------------------------------
+CPS-Local.ps1
+autounattend.xml
+latest-unattended.xml
+Settings URL.txt
+
+# ---------------------------------------------------------------------------
+# Downloaded installers (gigabytes - they come from Refresh-Installers.ps1)
+# Only the folder itself and the branding wallpaper are tracked.
+# ---------------------------------------------------------------------------
+usb/CPS Unattended/Software/*
+!usb/CPS Unattended/Software/.gitkeep
+!usb/CPS Unattended/Software/Branding/
+usb/CPS Unattended/Software/Branding/*
+!usb/CPS Unattended/Software/Branding/Wallpaper.jpg
+refresh-manifest.json
+
+# ---------------------------------------------------------------------------
+# Written on the stick by the updater, not part of the source
+# ---------------------------------------------------------------------------
+usb/CPS Unattended/System/COMMIT
+kit-manifest.json
+.previous-version/
+*.cmd.new
+
+# Build output
+dist/
+
+# Editor and OS clutter
+.vscode/
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store
