@@ -136,6 +136,14 @@ if ( -not $hasAuto ) {
             $warnings += 'The System script is missing from the answer file. Power settings will still be applied by the deploy script, but not until first logon.'
         }
 
+        # Does Windows Setup join the stick's own Wi-Fi networks?
+        $hasWifiHook = $xmlText -match 'Add-CPSWifi\.ps1'
+        Show-Check -Label 'Joins this stick''s Wi-Fi during setup' -Pass $hasWifiHook -WarnOnly:( -not $hasWifiHook ) `
+                   -Detail $( if ( $hasWifiHook ) { '' } else { 'Only the answer file''s own network' } )
+        if ( -not $hasWifiHook ) {
+            $warnings += 'Windows Setup will only join the Wi-Fi network built into the answer file, not the ones set on this stick. Open option 6 and choose Save to fix it.'
+        }
+
         # Valid XML?
         try {
             $null = [xml] $xmlText

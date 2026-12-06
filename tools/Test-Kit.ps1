@@ -17,7 +17,8 @@
          release).
       5. The per-stick settings code works: writing, re-reading, quoting,
          and the Wi-Fi network list and the profiles built from it.
-      6. The answer-file template round trip works, and the kit's template
+      6. The answer-file template round trip works, the stick Wi-Fi call is
+         added to an answer file correctly, and the kit's template
          (if there is one) holds no secrets.
 
     Exit code 0 if everything passed, 1 if anything failed.
@@ -269,6 +270,45 @@ try {
     if ( $got.Passwords.Count -eq 1 -and $got.Passwords[0] -ceq $pw -and $got.WifiKeys.Count -eq 1 -and $got.WifiKeys[0] -ceq $key -and
          $back.Contains( "<$km>$key</$km>" ) -and $back.Contains( $x2k ) ) { Pass 'answer file made from the template has the password and Wi-Fi key back' }
     else { Fail 'answer file made from the template is wrong' }
+
+    # The stick's own Wi-Fi during Windows Setup: a call to Add-CPSWifi.ps1
+    # added to the specialize pass, after the commands already there.
+    $wcmNs = 'http://schemas.microsoft.com/WMIConfig/2002/State'
+    $spec = @"
+<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="$wcmNs">
+<settings pass="specialize"><component name="Microsoft-Windows-Deployment" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"><RunSynchronous>
+<RunSynchronousCommand wcm:action="add"><Order>1</Order><Path>cmd /c one</Path></RunSynchronousCommand>
+<RunSynchronousCommand wcm:action="add"><Order>12</Order><Path>cmd /c two</Path></RunSynchronousCommand>
+</RunSynchronous></component></settings>
+</unattend>
+"@
+    $hooked = Add-CPSAnswerWifiHook $spec
+    $again  = Add-CPSAnswerWifiHook $hooked
+    $hx = New-Object System.Xml.XmlDocument; $hx.LoadXml( $hooked )
+    $nsU = New-Object System.Xml.XmlNamespaceManager( $hx.NameTable )
+    $nsU.AddNamespace( 'u', 'urn:schemas-microsoft-com:unattend' )
+    $cmds = @( $hx.SelectNodes( "//u:settings[@pass='specialize']//u:RunSynchronousCommand", $nsU ) )
+    $last = $cmds[-1]
+    if ( $cmds.Count -eq 3 -and $last.SelectSingleNode( 'u:Order', $nsU ).InnerText -eq '13' -and
+         $last.SelectSingleNode( 'u:Path', $nsU ).InnerText -eq ( Get-CPSWifiHookCommand ) -and
+         $last.GetAttribute( 'action', $wcmNs ) -eq 'add' -and
+         ( Get-CPSWifiHookCommand ).Length -le 259 -and
+         $again -ceq $hooked -and $hooked -match '^<\?xml[^>]*utf-8' ) {
+        Pass 'answer file gets the stick Wi-Fi call in its specialize pass, once'
+    } else {
+        Fail "adding the stick Wi-Fi call to the answer file went wrong ($( $cmds.Count ) commands)"
+    }
+    # An answer file with no specialize pass at all still gets one.
+    $bare = Add-CPSAnswerWifiHook "<?xml version=`"1.0`" encoding=`"utf-8`"?>`r`n<unattend xmlns=`"urn:schemas-microsoft-com:unattend`"></unattend>"
+    $bx = New-Object System.Xml.XmlDocument; $bx.LoadXml( $bare )
+    $nsU = New-Object System.Xml.XmlNamespaceManager( $bx.NameTable )
+    $nsU.AddNamespace( 'u', 'urn:schemas-microsoft-com:unattend' )
+    if ( @( $bx.SelectNodes( "//u:settings[@pass='specialize']/u:component[@name='Microsoft-Windows-Deployment']/u:RunSynchronous/u:RunSynchronousCommand", $nsU ) ).Count -eq 1 ) {
+        Pass 'answer file with no specialize pass gets one for the stick Wi-Fi call'
+    } else {
+        Fail 'answer file with no specialize pass did not get the stick Wi-Fi call'
+    }
 
     # The real template in the kit, once there is one.
     $kitTemplate = Join-Path $kit 'System\autounattend.template.xml'

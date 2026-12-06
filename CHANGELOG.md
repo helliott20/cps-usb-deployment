@@ -7,6 +7,9 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+### Fixed
+- **Windows Setup now joins the stick's own Wi-Fi networks**, not only the one built into the answer file, so it no longer stops at "Let's connect you to a network" asking for a password. Saving the option 6 window (and making a stick with option 9) adds one call to `System\Add-CPSWifi.ps1` to the specialize pass of the stick's `autounattend.xml`; that script adds the networks from `CPS-Local.ps1` before the network screen. The passwords stay in `CPS-Local.ps1`, so changing a network later needs nothing else. Option 4 warns if the answer file does not have the call yet. Log: `C:\CPS\Logs\CPS-SetupWifi.log`.
+
 ## [1.2.1] - 2026-12-06
 
 ### Fixed

@@ -42,6 +42,9 @@ $here = Split-Path -Parent $PSCommandPath
 . ( Join-Path $here 'CPS-LocalSettings.ps1' )
 # For Get-CPSWifiNetworks, which tidies the Wi-Fi list the same way a build does.
 . ( Join-Path $here 'CPS-Tasks.ps1' )
+# For Update-CPSAnswerFileWifi: saving makes the stick's answer file add
+# these Wi-Fi networks during Windows Setup.
+if ( Test-Path -LiteralPath ( Join-Path $here 'CPS-AnswerFile.ps1' ) ) { . ( Join-Path $here 'CPS-AnswerFile.ps1' ) }
 
 
 function Read-CPSSecret {
@@ -594,6 +597,19 @@ function Show-CPSSettingsWindow {
                 ( "Could not save: {0}`r`n`r`nIs the stick write-protected or full? If it keeps happening, use 'Open every setting in Notepad' on the Builds tab." -f ( $failed -join ', ' ) ),
                 'Settings', 'OK', 'Error' )
             return
+        }
+        # Make sure Windows Setup joins the stick's networks too, not just the
+        # one in the answer file. Adds a call to Add-CPSWifi.ps1 to the answer
+        # file the first time; after that there is nothing to change in it.
+        if ( Get-Command 'Update-CPSAnswerFileWifi' -ErrorAction 'SilentlyContinue' ) {
+            $answerPath = Join-Path ( Split-Path -Parent ( Split-Path -Parent $here ) ) 'autounattend.xml'
+            try {
+                $null = Update-CPSAnswerFileWifi -Path $answerPath
+            } catch {
+                [void] [System.Windows.Forms.MessageBox]::Show( $form,
+                    ( "Settings saved, but the answer file could not be updated, so Windows Setup will only know the CPS network:`r`n`r`n{0}" -f $_.Exception.Message ),
+                    'Settings', 'OK', 'Warning' )
+            }
         }
         $form.Tag = $changes.Count
         $form.DialogResult = [System.Windows.Forms.DialogResult]::OK
