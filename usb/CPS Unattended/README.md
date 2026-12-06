@@ -12,6 +12,7 @@ That's the only file you need. Everything runs from there:
   ON A LAPTOP
     1   Set up this laptop
     2   Prepare this laptop to go back
+    R   Reset a CPS laptop for the next job
 
   IN THE OFFICE
     3   Download the latest installers
@@ -36,6 +37,7 @@ It shows you the folder it's running from, which version of the scripts the stic
 | **Every new laptop** | Boot from the USB. It builds itself. |
 | **A hire laptop arrives** | Plug USB in, Menu → **1**. |
 | **A hire laptop leaves** | Menu → **2**. Copy recordings off first. |
+| **A CPS laptop is back from a job** | Menu → **R**. Copy recordings off first. |
 
 ### The one rule
 
@@ -78,7 +80,8 @@ To change settings, use **`CPS MENU.cmd` option 6**. To look inside, turn on **V
 | `Refresh-Installers.ps1` | The downloader. |
 | `CPS-Download.ps1` | Shared download logic (version resolution, evergreen URLs). |
 | `CPS-Tasks.ps1` | Power settings, OBS config, wallpaper, accounts, firewall, AI, default browser. |
-| `Handback-CPS.ps1` | The clean-up logic. |
+| `Handback-CPS.ps1` | The clean-up logic for hire laptops going back (option 2). |
+| `Reset-CPSLaptop.ps1` | Resets a CPS laptop for the next job (option R). |
 | `CPS-DefaultApps.xml` | Makes Chrome the default browser. Read the comment inside before changing it. |
 | `Test-CPSUSB.ps1`, `Test-CPSNetwork.ps1` | The two checkers behind menu options 4 and 5. |
 | `Run-*.cmd` | Old direct entry points. Superseded by the menu; kept so nothing referencing them breaks. |
@@ -233,6 +236,23 @@ Click any line in the window to see what it does in the panel at the bottom.
 It removes the CPS accounts and profiles, wallpaper and lock screen, power and update settings, firewall rules, the OBS profile, `C:\CPS`, and the saved CPS Wi-Fi password.
 
 It counts the recordings first and makes you type `DELETE` to confirm if it finds any. It leaves the software installed unless you run it with `-RemoveSoftware`.
+
+### Resetting a CPS laptop after a job
+
+1. **Copy any recordings off `C:\CPS\Recordings` first**
+2. Open **`CPS MENU.cmd`** and choose **R**
+
+In the CPS and Client accounts it empties Desktop (keeping shortcuts), Documents, Downloads, Pictures, Videos and Music, the recycle bin, temp files, and the recent-files lists in Windows, Word, Excel and PowerPoint. It shows you the recordings and asks you to type `DELETE` before removing them. Then it puts back the wallpaper and lock screen (for both accounts), power settings, OBS profile and scenes, the `C:\CPS` folders, firewall rules and AI settings.
+
+**It does not sign anything out.** Office, Dropbox, Chrome and every app's settings are left alone, as is installed software. **Dropbox and OneDrive folders are never touched**, even if they sit inside Documents - deleting synced files would delete them from the cloud too.
+
+Other accounts on the laptop are never touched. Which accounts are reset, and which settings are put back, are `ResetAccounts` and `ResetTasks` in the settings.
+
+To see what it would delete without deleting anything:
+
+```powershell
+.\Reset-CPSLaptop.ps1 -WhatIf
+```
 
 ---
 

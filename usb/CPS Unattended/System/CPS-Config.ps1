@@ -199,6 +199,19 @@ $CPSConfig = @{
 
 
     # =======================================================================
+    # RESET FOR THE NEXT JOB  (menu option R)
+    # =======================================================================
+    # Which accounts have their files wiped. Leave empty to use the two
+    # accounts above (AdminAccountName and ClientAccountName). Any other
+    # account on the laptop is never touched.
+    ResetAccounts = @()
+
+    # Which settings tasks are put back afterwards, by Key from
+    # Get-CPSTweakCatalog in CPS-AppCatalog.ps1.
+    ResetTasks = @( 'Folders', 'Power', 'NoScreensaver', 'WindowsUpdate', 'Wallpaper', 'ObsSettings', 'Firewall', 'DisableAI' )
+
+
+    # =======================================================================
     # SELF-UPDATE FROM GITHUB
     # =======================================================================
     # When the stick is updated (menu option 3, or option 8 for the scripts
