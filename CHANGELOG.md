@@ -7,6 +7,9 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+### Added
+- **Taskbar on the main display only.** "Show my taskbar on all displays" is now off by default, so no taskbar sits across the bottom of the projector or LED wall. New settings task `TaskbarMainDisplay` (on for builds and sub-hires) sets it for the account running the build, the CPS and Client accounts (loading their settings if they are not signed in), and the Default profile, so accounts created later start with it too. Reset (menu option R) puts it back for both accounts, and handback removes it so the owner gets Windows' default. It is a setting, not a lock: staff can turn it back on in Settings.
+
 ## [1.4.2] - 2026-12-08
 
 ### Changed

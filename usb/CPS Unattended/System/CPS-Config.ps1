@@ -278,7 +278,7 @@ $CPSConfig = @{
 
     # Which settings tasks are put back afterwards, by Key from
     # Get-CPSTweakCatalog in CPS-AppCatalog.ps1.
-    ResetTasks = @( 'Wifi', 'Folders', 'Power', 'NoScreensaver', 'WindowsUpdate', 'Wallpaper', 'ObsSettings', 'Firewall', 'DisableAI' )
+    ResetTasks = @( 'Wifi', 'Folders', 'Power', 'NoScreensaver', 'WindowsUpdate', 'Wallpaper', 'TaskbarMainDisplay', 'ObsSettings', 'Firewall', 'DisableAI' )
 
 
     # =======================================================================
