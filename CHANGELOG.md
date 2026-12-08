@@ -9,6 +9,10 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [1.4.2] - 2026-12-08
 
+### Changed
+- Install HP's audio SoftPaq for the model in the HP drivers step (#19)
+- Read the updater's exit code properly in the build's stick update (#18)
+
 ### Fixed
 - **HP ProBook sound: install HP's own audio driver set.** Sound diagnostics from two builds show Windows Update puts an older, incomplete mix of the ProBook's sound drivers on (AMD audio co-processor 6.0.3.122 without its extension, Fortemedia effects 6124), and HP Image Assistant skips HP's audio SoftPaq because the Realtek part has the same version. The speakers' Realtek/Fortemedia setting then stays uninitialised until the Sound panel is opened. The HP drivers step now installs the audio SoftPaq HP list for the model (sp174865 for the ProBook 4 G1ah) with HP's installer, keeps it on the USB for offline builds, and takes a sound snapshot after it. Sound snapshots now include the Realtek and Fortemedia registry settings.
 - **"Stick update failed" when the stick was already up to date.** The build's update check read the updater's exit code too late, got nothing back, and took that as a failure. It now reads it properly, so an up-to-date stick is logged as such and a real update carries on with the new scripts.
