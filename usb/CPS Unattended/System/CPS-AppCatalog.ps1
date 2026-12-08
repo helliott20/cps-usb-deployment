@@ -705,7 +705,7 @@ function Get-CPSTweakCatalog {
         Name    = 'Make Chrome the default browser'
         Default = $true
         SubHire = $true
-        Notes   = 'Sets Chrome as the default browser for accounts that have not logged on yet, including the CPS and Client accounts created below. Windows does not allow the default browser to be changed by script for an account that is already signed in - a kernel driver blocks it - so the account you run this from keeps its current default and has to be changed by hand if you care. On a fresh CPS build this is already handled during Windows Setup.'
+        Notes   = 'Sets Chrome as the default browser and PDF viewer for accounts that have not logged on yet, including the CPS and Client accounts created below. Windows does not allow the default browser to be changed by script for an account that is already signed in - a kernel driver blocks it - so the account you run this from keeps its current default and has to be changed by hand if you care. On a fresh CPS build this is already handled during Windows Setup.'
         Action  = { Set-CPSDefaultBrowser }
     }
 

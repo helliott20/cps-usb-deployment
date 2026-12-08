@@ -86,7 +86,7 @@ To change settings, use **`CPS MENU.cmd` option 6**. To look inside, turn on **V
 | `Check-CPSDrivers.ps1` | Checks and updates an already set up HP laptop's drivers (option D). |
 | `Handback-CPS.ps1` | The clean-up logic for hire laptops going back (option 2). |
 | `Reset-CPSLaptop.ps1` | Resets a CPS laptop for the next job (option R). |
-| `CPS-DefaultApps.xml` | Makes Chrome the default browser. Read the comment inside before changing it. |
+| `CPS-DefaultApps.xml` | Makes Chrome the default browser and PDF viewer. Read the comment inside before changing it. |
 | `Test-CPSUSB.ps1`, `Test-CPSNetwork.ps1` | The two checkers behind menu options 4 and 5. |
 | `New-CPSStick.ps1` | Makes a new stick from this one (option 9, or `Make a CPS stick.cmd` at the root of the stick). |
 | `Run-*.cmd` | Old direct entry points. Superseded by the menu; kept so nothing referencing them breaks. |
@@ -413,7 +413,7 @@ Each app's installer writes into its own file in the folder next to the log, `C:
 | R1 or Dante see no devices | Firewall. Make sure the "AV network firewall rules" box was ticked. |
 | The folder looks empty apart from the menu | That is correct - the scripts are in a hidden `System\` folder. |
 | Menu says the System folder is missing | It was copied with hidden items turned off. Turn them on and copy again. |
-| Chrome is not the default browser on the CPS account | Only happens if the answer file was not regenerated after this change. Windows cannot be made to change it for an account that has already signed in. |
+| Chrome is not the default browser on the CPS account (Chrome asks to be made the default) | The build log's "Make Chrome the default browser" line says why, and copies what Windows Setup's system script reported (`C:\Windows\Setup\Scripts\CPS-System.log`). Usually Setup could not find the stick or install Chrome, or the answer file's System script is an old one. Windows cannot be made to change it by script for an account that has already signed in, so fix the cause and rebuild, or choose Chrome once in Settings > Apps > Default apps. |
 
 **Useful command-line options:**
 

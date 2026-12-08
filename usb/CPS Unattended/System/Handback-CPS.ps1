@@ -656,6 +656,7 @@ if ( $WhatIf ) {
             $proc = Start-Process -FilePath 'dism.exe' `
                                   -ArgumentList @( '/online', '/remove-defaultappassociations' ) `
                                   -PassThru -WindowStyle 'Hidden' -ErrorAction 'Stop'
+            $null = $proc.Handle   # without this, .ExitCode is empty once DISM has exited
             if ( -not $proc.WaitForExit( 5 * 60 * 1000 ) ) {
                 try { $proc.Kill() } catch { }
                 Write-CPSLog 'DISM took longer than 5 minutes removing the default app associations - Chrome may still be forced on new accounts' -Level 'WARN'
@@ -669,6 +670,22 @@ if ( $WhatIf ) {
         }
     } catch {
         Write-CPSLog "Could not remove the default app associations - $( $_.Exception.Message )" -Level 'WARN'
+    }
+
+    # The deploy also tells Chrome never to ask to be the default
+    # (Set-CPSChromeDefaultCheckOff). Hand Chrome its own behaviour back.
+    try {
+        $chromePol = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
+        if ( $null -ne ( Get-ItemProperty -LiteralPath $chromePol -Name 'DefaultBrowserSettingEnabled' -ErrorAction 'SilentlyContinue' ) ) {
+            Remove-ItemProperty -LiteralPath $chromePol -Name 'DefaultBrowserSettingEnabled' -Force -ErrorAction 'Stop'
+            Write-CPSLog 'Chrome policy DefaultBrowserSettingEnabled removed - Chrome may offer to be the default again' -Level 'OK'
+            if ( @( Get-Item -LiteralPath $chromePol ).Property.Count -eq 0 -and
+                 @( Get-ChildItem -LiteralPath $chromePol -ErrorAction 'SilentlyContinue' ).Count -eq 0 ) {
+                Remove-Item -LiteralPath $chromePol -Force -ErrorAction 'SilentlyContinue'
+            }
+        }
+    } catch {
+        Write-CPSLog "Could not remove the Chrome default browser policy - $( $_.Exception.Message )" -Level 'WARN'
     }
 
     # --- Two things this section does NOT undo ------------------------------
