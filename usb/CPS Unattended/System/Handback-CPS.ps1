@@ -161,6 +161,10 @@ if ( $RemoveSoftware ) {
         'SennheiserWSM'  = 'Wireless Systems Manager'
         'ArrayCalc'      = 'ArrayCalc'
         'R1'             = 'R1'
+        # Focusrite Control 2, and the Focusrite driver if it has an entry of
+        # its own. Its driver packages are taken out of the driver store
+        # further down.
+        'FocusriteControl' = 'Focusrite'
     }
 
     foreach ( $key in $matchNames.Keys ) {
@@ -175,6 +179,13 @@ if ( $RemoveSoftware ) {
         foreach ( $hit in $hits ) {
             if ( $WhatIf ) {
                 Write-CPSLog "WOULD UNINSTALL $( $hit.DisplayName )" -Level 'INFO'
+                continue
+            }
+            # The list was read before anything was uninstalled. One product's
+            # uninstaller can take another entry with it (an app removing the
+            # driver it installed), and that entry's uninstaller is gone too.
+            if ( -not ( Test-Path -LiteralPath $hit.PSPath ) ) {
+                Write-CPSLog "$( $hit.DisplayName ) went with an earlier uninstall" -Level 'OK'
                 continue
             }
             try {
@@ -228,6 +239,14 @@ if ( $RemoveSoftware ) {
                         Write-CPSLog "$( $hit.DisplayName ) - could not make sense of its uninstall command, remove it from Settings by hand" -Level 'WARN'
                         Write-CPSLog "  the command was: $u" -Level 'INFO'
                     } else {
+                        # Inno Setup uninstallers (unins000.exe) register
+                        # "/SILENT", which still shows any message box, such
+                        # as one about a file it could not remove, and then
+                        # waits. Add the switches that answer those.
+                        if ( ( Split-Path -Leaf $uExe ) -match '^unins\d{3}\.exe$' ) {
+                            if ( $uArg -notmatch '(?i)/SUPPRESSMSGBOXES' ) { $uArg = ( $uArg + ' /SUPPRESSMSGBOXES' ).Trim() }
+                            if ( $uArg -notmatch '(?i)/NORESTART' )        { $uArg = ( $uArg + ' /NORESTART' ).Trim() }
+                        }
                         $splat = @{ FilePath = $uExe; PassThru = $true; NoNewWindow = $true; ErrorAction = 'Stop' }
                         if ( $uArg ) { $splat.ArgumentList = $uArg }
                         $p = Start-Process @splat
@@ -264,6 +283,18 @@ if ( $RemoveSoftware ) {
             }
         } catch {
             Write-CPSLog "Could not remove $( $app.Name ) - $( $_.Exception.Message )" -Level 'WARN'
+        }
+    }
+
+    # Drivers an app brought with it (Focusrite's audio driver). Whether or
+    # not the app's uninstaller took them out of the driver store, nothing
+    # of theirs is left behind: a device that used one falls back to
+    # Windows' own driver.
+    foreach ( $app in @( $catalog | Where-Object { $_.DriverProvider } ) ) {
+        try {
+            $null = Remove-CPSDriverPackages -Provider $app.DriverProvider -WhatIf:$WhatIf
+        } catch {
+            Write-CPSLog "Could not remove the drivers $( $app.Name ) installed - $( $_.Exception.Message )" -Level 'WARN'
         }
     }
 
