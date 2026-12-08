@@ -268,7 +268,9 @@ foreach ( $app in $auto ) {
         $maxAge = 30
         if ( $null -ne $config.RefreshMaxAgeDays ) { $maxAge = [int] $config.RefreshMaxAgeDays }
 
-        if ( $age.TotalDays -lt $maxAge ) {
+        # AlwaysCheck: a release rebuilt in place under the same tag can be
+        # new however recently the stick was filled, so always ask GitHub.
+        if ( $age.TotalDays -lt $maxAge -and -not $app.Source.AlwaysCheck ) {
             $howOld = $( if ( $age.TotalDays -lt 1 ) { 'today' }
                          elseif ( $age.TotalDays -lt 2 ) { 'yesterday' }
                          else { '{0} days ago' -f [math]::Floor( $age.TotalDays ) } )
@@ -312,7 +314,17 @@ foreach ( $app in $auto ) {
     # Only reached for files older than RefreshMaxAgeDays. One HEAD request is
     # a lot cheaper than re-downloading a few hundred megabytes to end up with
     # a byte-identical file.
-    if ( -not $Force -and $haveLocal -and $localSize -gt 0 ) {
+    # Where GitHub gives the file's SHA-256, compare that instead of sizes:
+    # exact, and needs no extra request.
+    if ( -not $Force -and $haveLocal -and $resolved.Sha256 ) {
+        if ( Test-CPSSameFile -Path $dest -Sha256 $resolved.Sha256 ) {
+            Write-Item -Name $app.Name -Message ( 'already the latest build (' + ( Format-CPSBytes $localSize ) + ')' ) -Level 'SKIP'
+            $summary += @{ Name = $app.Name; Result = 'Unchanged'; Level = 'SKIP' }
+            $downloadDates[ $app.Key ] = ( Get-Date ).ToString( 'o' )
+            continue
+        }
+        Write-Host ( '   {0,-34} {1}' -f '', 'new build on GitHub' ) -ForegroundColor 'DarkGray'
+    } elseif ( -not $Force -and $haveLocal -and $localSize -gt 0 ) {
         $remoteSize = Get-CPSRemoteSize -Url $resolved.Url
         if ( $remoteSize -and $remoteSize -eq $localSize ) {
             Write-Item -Name $app.Name -Message ( 'unchanged on the server (' + ( Format-CPSBytes $localSize ) + ') - keeping the copy we have' ) -Level 'SKIP'
@@ -456,7 +468,7 @@ if ( $missing ) {
     Write-Host ''
     foreach ( $m in $missing ) {
         Write-Host "     $( $m.Name )" -ForegroundColor 'White'
-        Write-Host "       $( $m.Source.PageUrl )" -ForegroundColor 'Cyan'
+        if ( $m.Source.PageUrl ) { Write-Host "       $( $m.Source.PageUrl )" -ForegroundColor 'Cyan' }
         Write-Host "       $( $m.Source.Instructions )" -ForegroundColor 'DarkGray'
         Write-Host ''
     }

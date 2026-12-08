@@ -731,7 +731,7 @@ function Update-CPSAppFromInternet {
 
         $ageDays = ( ( Get-Date ) - $downloadedOn ).TotalDays
 
-        if ( $ageDays -lt $maxAge ) {
+        if ( $ageDays -lt $maxAge -and -not $App.Source.AlwaysCheck ) {
             Write-CPSLog "$( $App.Name ): using the USB copy ($( [math]::Round( $ageDays ) ) days old)" -Level 'SKIP'
             return $App.InstallerPath
         }
@@ -749,6 +749,13 @@ function Update-CPSAppFromInternet {
         if ( -not $resolved -or -not $resolved.Url ) { return $App.InstallerPath }
 
         $dest = Join-Path $script:InstallersDir $App.File
+
+        # GitHub gave the file's SHA-256: if the stick already has exactly
+        # that build, there is nothing to download.
+        if ( $resolved.Sha256 -and ( Test-CPSSameFile -Path $dest -Sha256 $resolved.Sha256 ) ) {
+            Write-CPSLog "$( $App.Name ): the USB copy is the latest build" -Level 'SKIP'
+            return $dest
+        }
         $r = Save-CPSDownload -Url $resolved.Url -Destination $dest -DisplayName $App.Name
 
         if ( $r.Success ) {
@@ -825,7 +832,11 @@ function Install-CPSApp {
 
     if ( -not $path -or -not ( Test-Path -LiteralPath $path ) ) {
         if ( $App.Source.Type -eq 'Manual' ) {
-            Write-CPSLog "$name - installer not on the USB. Download it from $( $App.Source.PageUrl ) and put it under Software\." -Level 'FAIL'
+            if ( $App.Source.PageUrl ) {
+                Write-CPSLog "$name - installer not on the USB. Download it from $( $App.Source.PageUrl ) and put it under Software\." -Level 'FAIL'
+            } else {
+                Write-CPSLog "$name - not on the USB. $( $App.Source.Instructions )" -Level 'FAIL'
+            }
             return @{ Key = $App.Key; Name = $name; Result = 'Installer missing (manual download)'; Level = 'FAIL' }
         }
         Write-CPSLog "$name - no installer found on the USB. Run Refresh-Installers.ps1." -Level 'FAIL'
@@ -1115,6 +1126,22 @@ function Install-CPSApp {
                 }
             } finally {
                 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
+            }
+        }
+
+        # -------------------------------------------------------------------
+        # No installer: copy the program into Program Files and give it a
+        # Start menu entry (see Install-CPSPortableApp in CPS-Tasks.ps1).
+        'portable' {
+            $r = Install-CPSPortableApp -Source $path -ExeName $App.Install.ExeName `
+                                        -Folder $App.Install.Folder -LogPath $appLog
+            if ( -not $r.Success ) {
+                Write-CPSLog "$name could not be copied - $( $r.Error )" -Level 'FAIL'
+                return @{ Key = $App.Key; Name = $name; Result = 'Copy failed'; Level = 'FAIL' }
+            }
+            Write-CPSLog "  copied to $( $r.Path )" -Level 'INFO'
+            if ( $App.Install.Shortcut ) {
+                New-CPSAllUsersShortcut -Target $r.Path -Name $App.Install.Shortcut
             }
         }
 

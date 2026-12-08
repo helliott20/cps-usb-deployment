@@ -252,6 +252,21 @@ if ( $RemoveSoftware ) {
         }
     }
 
+    # Apps with no installer (Install type 'portable') have no uninstall
+    # entry to find above: they are a folder in Program Files and a Start
+    # menu shortcut, so take those away directly.
+    foreach ( $app in @( $catalog | Where-Object { $_.Install.Type -eq 'portable' } ) ) {
+        try {
+            if ( Remove-CPSPortableApp -Folder $app.Install.Folder -ShortcutName $app.Install.Shortcut ) {
+                Write-CPSLog "Removed $( $app.Name )" -Level 'OK'
+            } else {
+                Write-CPSLog "$( $app.Name ) is not installed" -Level 'SKIP'
+            }
+        } catch {
+            Write-CPSLog "Could not remove $( $app.Name ) - $( $_.Exception.Message )" -Level 'WARN'
+        }
+    }
+
     Write-CPSLog 'NOTE: the Dante Discovery and Dante Control and Monitoring services are shared by all Dante software and are deliberately left alone.' -Level 'INFO'
 }
 

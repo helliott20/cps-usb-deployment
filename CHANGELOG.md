@@ -8,9 +8,12 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 ## [Unreleased]
 
 ### Added
+- **PDF to PowerPoint is on the build list.** Option 3 downloads it from the `latest` release of helliott20/pdf2pptx. That release is rebuilt in place on every push, so option 3, and a build that has internet, compare the stick's copy with GitHub's SHA-256 every time and fetch it only when there is a new build; offline, the stick's copy is used. It has no installer (it is one self-contained program), so the build copies it to `C:\Program Files\PDF to PowerPoint\` and adds a Start menu entry for every account, with one line on screen and its own log like the other apps. Handback with `-RemoveSoftware` removes it again. New install type `portable` in `CPS-AppCatalog.ps1` for any other program like it, and `AlwaysCheck` for any GitHub release rebuilt under the same tag.
 - **Taskbar on the main display only.** "Show my taskbar on all displays" is now off by default, so no taskbar sits across the bottom of the projector or LED wall. New settings task `TaskbarMainDisplay` (on for builds and sub-hires) sets it for the account running the build, the CPS and Client accounts (loading their settings if they are not signed in), and the Default profile, so accounts created later start with it too. Reset (menu option R) puts it back for both accounts, and handback removes it so the owner gets Windows' default. It is a setting, not a lock: staff can turn it back on in Settings.
 
 ### Changed
+- **GitHub downloads are compared by SHA-256.** Where GitHub publishes a release file's checksum (OBS, Audacity, PDF to PowerPoint), option 3 compares it with the stick's copy instead of comparing sizes, so a new build is never missed and an unchanged one is never downloaded again.
+- Half-finished downloads (`*.partial`) are never picked up as an installer.
 - **PDFs open in Chrome.** `CPS-DefaultApps.xml` now sets `.pdf` to Chrome (`ChromePDF`) as well as web links and `.htm`/`.html`, the same way and at the same time as the default browser. PDFs used to open in Edge, because nothing set them.
 
 ### Fixed
