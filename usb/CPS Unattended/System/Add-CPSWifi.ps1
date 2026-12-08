@@ -6,19 +6,38 @@
     connect you to a network" screen, so setup joins one by itself instead of
     asking for a password.
 
-    Called from the answer file's specialize pass. Saving the option 6
-    window adds that call to autounattend.xml on the stick (see
-    Add-CPSAnswerWifiHook in CPS-AnswerFile.ps1). The answer file only holds
-    the call, never the passwords: they stay in CPS-Local.ps1, so changing a
-    network on the stick needs no new answer file.
+    Run from the answer file's specialize pass (the call is added to
+    autounattend.xml by the menu, see Repair-CPSAnswerFile.ps1, and by the
+    System script). The passwords stay in CPS-Local.ps1.
 
-    Must never hang or fail Windows Setup: every step is bounded, any error
-    is logged and ignored, and it always exits 0.
-    Log: C:\CPS\Logs\CPS-SetupWifi.log
+    MUST NEVER HOLD UP WINDOWS SETUP
+    --------------------------------
+    The work runs in a child process (-Worker) that is killed after
+    $LimitSeconds, whatever it is doing. The worker only adds the profiles
+    and asks Windows to connect; it never waits for a connection. Always
+    exits 0. Log: C:\CPS\Logs\CPS-SetupWifi.log
 #>
+
+param( [switch] $Worker )
 
 $ErrorActionPreference = 'Continue'
 $here = Split-Path -Parent $PSCommandPath
+$LimitSeconds = 90
+
+if ( -not $Worker ) {
+    try {
+        $p = Start-Process -FilePath 'powershell.exe' -NoNewWindow -PassThru `
+                           -ArgumentList @( '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Worker' )
+        if ( -not $p.WaitForExit( $LimitSeconds * 1000 ) ) {
+            try { $p.Kill() } catch { }
+            try {
+                "$( Get-Date -Format 'HH:mm:ss' )  [WARN]  Stopped after $LimitSeconds seconds so Windows Setup can carry on" |
+                    Out-File -FilePath 'C:\CPS\Logs\CPS-SetupWifi.log' -Append -Encoding 'UTF8'
+            } catch { }
+        }
+    } catch { }
+    exit 0
+}
 
 try {
     $script:CPSConfigCache = & ( Join-Path $here 'CPS-Config.ps1' ) 3>$null
@@ -32,7 +51,8 @@ try {
     # A Wi-Fi driver installed earlier in setup can take a moment to appear.
     for ( $i = 0; $i -lt 10 -and -not ( Test-CPSWifiAvailable ); $i++ ) { Start-Sleep -Seconds 3 }
 
-    Install-CPSWifiNetworks
+    Install-CPSWifiNetworks -NoWait
+    Write-CPSLog 'Done' -Level 'OK'
 } catch {
     try { Write-CPSLog "Wi-Fi during setup failed: $( $_.Exception.Message )" -Level 'WARN' } catch { }
 }

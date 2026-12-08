@@ -2382,13 +2382,24 @@ function Test-CPSWifiAvailable {
 }
 
 function Test-CPSConnectedToInternet {
-    try {
-        $p = @( Get-NetConnectionProfile -ErrorAction Stop |
-                Where-Object { $_.IPv4Connectivity -eq 'Internet' -or $_.IPv6Connectivity -eq 'Internet' } )
-        return ( $p.Count -gt 0 )
-    } catch {
-        return $false
+    <#
+        $true if this machine can reach the internet. Must never hang: it is
+        also used during Windows Setup, where Get-NetConnectionProfile (the
+        Network List Service) can block indefinitely - that froze a build in
+        the specialize pass. So: a plain TCP connect to two well-known
+        addresses on 443, at most 3 seconds each.
+    #>
+    foreach ( $ip in @( '1.1.1.1', '8.8.8.8' ) ) {
+        $client = New-Object System.Net.Sockets.TcpClient
+        try {
+            $task = $client.ConnectAsync( $ip, 443 )
+            if ( $task.Wait( 3000 ) -and $client.Connected ) { return $true }
+        } catch {
+        } finally {
+            $client.Close()
+        }
     }
+    return $false
 }
 
 function Install-CPSWifiNetworks {
@@ -2396,7 +2407,12 @@ function Install-CPSWifiNetworks {
         Adds every enabled network from the settings to this laptop, then, if
         the laptop is not already online, tries to connect to them in order
         so the steps after this one (HP drivers) have internet.
+
+        -NoWait (used during Windows Setup): add the networks, ask Windows to
+        connect to the first one, and return at once - like the answer file's
+        own Wi-Fi step. Windows then joins a network by itself.
     #>
+    param( [switch] $NoWait )
     $networks = @( Get-CPSWifiNetworks )
     if ( $networks.Count -eq 0 ) {
         Write-CPSLog 'No Wi-Fi networks are set on this stick (CPS MENU option 6 adds them)' -Level 'SKIP'
@@ -2450,6 +2466,12 @@ function Install-CPSWifiNetworks {
 
     if ( $added.Count -eq 0 ) {
         throw ( 'none of the Wi-Fi networks could be added ({0})' -f ( $failed -join ', ' ) )
+    }
+
+    if ( $NoWait ) {
+        $null = & netsh.exe wlan connect name="$( $added[0] )" 2>&1
+        Write-CPSLog "Asked Windows to connect to '$( $added[0] )' - it joins whichever saved network is in range" -Level 'OK'
+        return
     }
 
     # Already online (cable, or Windows connected by itself)? Done.
