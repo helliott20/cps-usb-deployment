@@ -434,6 +434,83 @@ public static class FakeSetup {
     Fail "installer tests crashed: $( $_.Exception.Message ) at $( $_.InvocationInfo.PositionMessage ) $( $_.ScriptStackTrace )"
 }
 
+# --- 8. Portable apps ------------------------------------------------------------
+# Apps with no installer (PDF to PowerPoint) are copied into Program Files.
+# The file on the stick may be the program, or the zip it came in (even a
+# zip inside a zip), and handback must remove it without touching anything
+# outside its own folder.
+Write-Host ''
+$pfSaved = $env:ProgramFiles
+try {
+    . ( Join-Path $kit 'System\CPS-AppCatalog.ps1' )
+    . ( Join-Path $kit 'System\CPS-Tasks.ps1' )
+    $known = @( 'msi', 'exe', 'exeTry', 'zipmsi', 'office', 'portable' )
+    foreach ( $app in Get-CPSAppCatalog ) {
+        if ( $known -notcontains $app.Install.Type ) { Fail "$( $app.Key ) has an unknown install type '$( $app.Install.Type )'" }
+        if ( $app.Install.Type -eq 'portable' -and -not ( $app.Install.ExeName -and $app.Install.Folder -and $app.Install.Shortcut ) ) {
+            Fail "$( $app.Key ) is portable but lacks ExeName, Folder or Shortcut"
+        }
+    }
+    $pdf = @( Get-CPSAppCatalog | Where-Object { $_.Key -eq 'PdfToPowerPoint' } )
+    if ( $pdf.Count -eq 1 -and $pdf[0].Install.Type -eq 'portable' -and
+         'PDF to PowerPoint.exe' -like $pdf[0].FilePattern -and 'PDF-to-PowerPoint-Windows.zip' -like $pdf[0].FilePattern ) {
+        Pass 'PDF to PowerPoint is in the catalogue and finds its .exe or its .zip'
+    } else { Fail 'PDF to PowerPoint is missing from the catalogue or its FilePattern misses the .exe or .zip' }
+
+    $box = Join-Path ( [System.IO.Path]::GetTempPath() ) ( 'CPSPortTest_' + [guid]::NewGuid().ToString( 'N' ) )
+    $stick = Join-Path $box 'stick'
+    New-Item -Path ( Join-Path $stick 'inner' ) -ItemType 'Directory' -Force | Out-Null
+    $exeName = 'PDF to PowerPoint.exe'
+    $fake = Join-Path $stick $exeName
+    [System.IO.File]::WriteAllBytes( $fake, [byte[]]( 1..200 | ForEach-Object { $_ % 256 } ) )
+    Add-Type -AssemblyName 'System.IO.Compression.FileSystem'
+    Copy-Item -LiteralPath $fake -Destination ( Join-Path $stick 'inner' )
+    $innerZip = Join-Path $stick 'PDF-to-PowerPoint-Windows.zip'
+    [System.IO.Compression.ZipFile]::CreateFromDirectory( ( Join-Path $stick 'inner' ), $innerZip )
+    New-Item -Path ( Join-Path $stick 'outer' ) -ItemType 'Directory' -Force | Out-Null
+    Copy-Item -LiteralPath $innerZip -Destination ( Join-Path $stick 'outer' )
+    $outerZip = Join-Path $stick 'outer.zip'
+    [System.IO.Compression.ZipFile]::CreateFromDirectory( ( Join-Path $stick 'outer' ), $outerZip )
+
+    $env:ProgramFiles = Join-Path $box 'Program Files'
+    $folder = Join-Path $env:ProgramFiles 'PDF to PowerPoint'
+    $log = Join-Path $box 'logs\PdfToPowerPoint.log'
+    $okAll = $true
+    foreach ( $src in @( $fake, $innerZip, $outerZip ) ) {
+        Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
+        $r = Install-CPSPortableApp -Source $src -ExeName $exeName -Folder $folder -LogPath $log
+        $copied = Join-Path $folder $exeName
+        if ( -not ( $r.Success -and ( Test-Path -LiteralPath $copied ) -and ( Get-Item -LiteralPath $copied ).Length -eq 200 -and
+                    -not ( Test-Path -LiteralPath "$copied.partial" ) ) ) {
+            $okAll = $false; Fail "portable copy from $( Split-Path -Leaf $src ) failed: $( $r.Error )"
+        }
+    }
+    if ( $okAll ) { Pass 'portable app copies from the .exe, its zip, and a zip in a zip' }
+    $lText = $( if ( Test-Path -LiteralPath $log ) { [System.IO.File]::ReadAllText( $log ) } else { '' } )
+    if ( $lText -match 'Copy to:' -and $lText -match 'Copied' ) { Pass "portable copy is recorded in the app's log" } else { Fail "portable app log is wrong: $lText" }
+
+    $bad = Join-Path $box 'empty.zip'
+    New-Item -Path ( Join-Path $box 'empty' ) -ItemType 'Directory' -Force | Out-Null
+    [System.IO.Compression.ZipFile]::CreateFromDirectory( ( Join-Path $box 'empty' ), $bad )
+    $r = Install-CPSPortableApp -Source $bad -ExeName $exeName -Folder ( Join-Path $env:ProgramFiles 'Other' ) -LogPath $log
+    if ( -not $r.Success -and $r.Error -match 'no ' ) { Pass 'a zip without the program fails clearly' } else { Fail "a zip without the program did not fail clearly: $( $r.Error )" }
+
+    $refused = $false
+    try { [void] ( Remove-CPSPortableApp -Folder $env:ProgramFiles ) } catch { $refused = $true }
+    if ( $refused -and ( Test-Path -LiteralPath $folder ) ) { Pass 'handback refuses to delete Program Files itself' } else { Fail 'handback would delete Program Files itself' }
+    if ( ( Remove-CPSPortableApp -Folder $folder -ShortcutName 'CPS test shortcut that does not exist' ) -and -not ( Test-Path -LiteralPath $folder ) ) {
+        Pass 'handback removes a portable app'
+    } else { Fail 'handback did not remove the portable app' }
+    if ( -not ( Remove-CPSPortableApp -Folder $folder ) ) { Pass 'removing it twice is fine' } else { Fail 'second removal claimed to remove something' }
+
+    $env:ProgramFiles = $pfSaved
+    Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
+} catch {
+    Fail "portable app tests crashed: $( $_.Exception.Message ) at $( $_.InvocationInfo.PositionMessage )"
+} finally {
+    $env:ProgramFiles = $pfSaved
+}
+
 Write-Host ''
 if ( $failures.Count -gt 0 ) {
     Write-Host "$( $failures.Count ) problem(s) found." -ForegroundColor 'Red'

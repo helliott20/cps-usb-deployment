@@ -49,6 +49,11 @@
     exeTry       Try each switch set in ArgsList in order until Detect passes.
                  Used for vendors who don't document a silent switch.
     office       Office Deployment Tool. Special-cased.
+    portable     No installer at all: a single program that just runs. Copied
+                 into Folder (under Program Files), given a Start menu entry
+                 called Shortcut, and taken off again by handback.
+                 Fields: ExeName, Folder, Shortcut. The file on the stick can
+                 be the program itself or a .zip holding it.
 #>
 
 # ---------------------------------------------------------------------------
@@ -362,6 +367,38 @@ function Get-CPSAppCatalog {
                           "${env:ProgramFiles(x86)}\Audacity\Audacity.exe" )
         }
         Notes    = 'Pulled from the official GitHub releases. An MSI from 4.0.0 onwards; 3.x was an Inno Setup .exe.'
+    }
+
+    $apps += @{
+        Key      = 'PdfToPowerPoint'
+        Name     = 'PDF to PowerPoint'
+        Category = 'Core'
+        Default  = $true
+        SubHire  = $true
+        # A CPS tool, not a vendor download: one self-contained program
+        # (a PyInstaller build with PyMuPDF and python-pptx inside, so it does
+        # not need PowerPoint or anything else installed). It has no
+        # installer, so it is copied into Program Files instead.
+        #
+        # Put the .exe anywhere under Software\ on the stick. The zip it came
+        # in works too, unopened.
+        File        = 'PDF to PowerPoint.exe'
+        FilePattern = 'PDF*to*PowerPoint*.*'
+        Source   = @{
+            Type         = 'Manual'
+            PageUrl      = ''   # not on the internet
+            Instructions = "Copy 'PDF to PowerPoint.exe', or the PDF-to-PowerPoint-Windows.zip it came in, into Software\Manual\ on the stick."
+        }
+        Install  = @{
+            Type     = 'portable'
+            ExeName  = 'PDF to PowerPoint.exe'
+            Folder   = "$env:ProgramFiles\PDF to PowerPoint"
+            Shortcut = 'PDF to PowerPoint'
+        }
+        Detect   = {
+            Test-CPSAppInstalled -Paths @( "$env:ProgramFiles\PDF to PowerPoint\PDF to PowerPoint.exe" )
+        }
+        Notes    = 'Converts PDF slides into a PowerPoint file. A single program with no installer, so it is copied to C:\Program Files\PDF to PowerPoint with a Start menu entry for every account. Not downloadable: copy it onto the stick by hand. Takes a few seconds to open, because it unpacks itself each time it starts.'
     }
 
     # -----------------------------------------------------------------------

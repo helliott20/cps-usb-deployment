@@ -7,6 +7,9 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+### Added
+- **PDF to PowerPoint is on the build list.** It has no installer (it is one self-contained program), so the build copies it to `C:\Program Files\PDF to PowerPoint\` and adds a Start menu entry for every account, with one line on screen and its own log like the other apps. It is a manual download: copy `PDF to PowerPoint.exe`, or the `PDF-to-PowerPoint-Windows.zip` it came in, into `Software\Manual\` on the stick (a zip inside a zip is fine too). Handback with `-RemoveSoftware` removes it again. New install type `portable` in `CPS-AppCatalog.ps1` for any other program like it.
+
 ## [1.4.2] - 2026-12-08
 
 ### Changed

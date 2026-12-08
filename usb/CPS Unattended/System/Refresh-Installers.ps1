@@ -456,7 +456,7 @@ if ( $missing ) {
     Write-Host ''
     foreach ( $m in $missing ) {
         Write-Host "     $( $m.Name )" -ForegroundColor 'White'
-        Write-Host "       $( $m.Source.PageUrl )" -ForegroundColor 'Cyan'
+        if ( $m.Source.PageUrl ) { Write-Host "       $( $m.Source.PageUrl )" -ForegroundColor 'Cyan' }
         Write-Host "       $( $m.Source.Instructions )" -ForegroundColor 'DarkGray'
         Write-Host ''
     }

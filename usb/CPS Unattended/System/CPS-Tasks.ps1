@@ -453,6 +453,145 @@ function Invoke-CPSInstaller {
 
 
 # ---------------------------------------------------------------------------
+# PORTABLE APPS
+# ---------------------------------------------------------------------------
+# Some tools come as a single program with no installer at all - "PDF to
+# PowerPoint" is one (a self-contained .exe that unpacks itself to %TEMP%
+# each time it runs). There is nothing to run silently, so "installing" one
+# means copying the program into Program Files, where both the CPS and
+# Client accounts can run it but a standard user cannot change it, and
+# giving it a Start menu entry. Handback takes both away again.
+
+function Install-CPSPortableApp {
+    <#
+        Copies a portable program from the stick into its folder under
+        Program Files and returns @{ Success; Path; Error }.
+
+        -Source can be the program itself or a .zip holding it (a zip inside
+        a zip is fine too: a download that was zipped twice still works).
+        -LogPath gets a record of what was copied where, like an installer's
+        output log.
+    #>
+    param(
+        [Parameter(Mandatory)] [string] $Source,
+        [Parameter(Mandatory)] [string] $ExeName,
+        [Parameter(Mandatory)] [string] $Folder,
+        [string] $LogPath = ''
+    )
+
+    if ( $LogPath ) {
+        try {
+            $logParent = Split-Path -Parent $LogPath
+            if ( $logParent -and -not ( Test-Path -LiteralPath $logParent ) ) {
+                New-Item -Path $logParent -ItemType 'Directory' -Force | Out-Null
+            }
+        } catch { $LogPath = '' }
+    }
+    Add-CPSInstallerLog -Path $LogPath -Lines @( '', "===== $( Get-Date -Format 'yyyy-MM-dd HH:mm:ss' )", "Portable app: $Source", "Copy to:      $Folder\$ExeName" )
+
+    $tmp     = $null
+    $partial = $null
+    try {
+        $exe = $Source
+
+        if ( [System.IO.Path]::GetExtension( $Source ) -ieq '.zip' ) {
+            $tmp = Join-Path $env:TEMP ( 'CPSPortable_' + [guid]::NewGuid().ToString( 'N' ) )
+            New-Item -Path $tmp -ItemType 'Directory' -Force | Out-Null
+            Add-Type -AssemblyName 'System.IO.Compression.FileSystem'
+            [System.IO.Compression.ZipFile]::ExtractToDirectory( $Source, ( Join-Path $tmp '0' ) )
+
+            # Open zips found inside the zip, two levels at most.
+            $found = $null
+            for ( $level = 0; $level -lt 3 -and -not $found; $level++ ) {
+                $here  = Join-Path $tmp $level
+                $found = Get-ChildItem -LiteralPath $here -Filter $ExeName -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+                if ( $found ) { break }
+                $inner = @( Get-ChildItem -LiteralPath $here -Filter '*.zip' -File -Recurse -ErrorAction SilentlyContinue )
+                if ( $inner.Count -eq 0 ) { break }
+                $next = Join-Path $tmp ( $level + 1 )
+                $n = 0
+                foreach ( $z in $inner ) {
+                    $n++
+                    [System.IO.Compression.ZipFile]::ExtractToDirectory( $z.FullName, ( Join-Path $next $n ) )
+                }
+            }
+            if ( -not $found ) { throw "there is no '$ExeName' inside $( Split-Path -Leaf $Source )" }
+            $exe = $found.FullName
+            Add-CPSInstallerLog -Path $LogPath -Lines @( "Unzipped:     $exe" )
+        }
+
+        if ( -not ( Test-Path -LiteralPath $Folder ) ) {
+            New-Item -Path $Folder -ItemType 'Directory' -Force -ErrorAction 'Stop' | Out-Null
+        }
+
+        # Copy under a temporary name and swap it in, so a copy that fails
+        # half way (stick pulled out) never leaves a broken program that the
+        # next build would take as installed.
+        $target  = Join-Path $Folder $ExeName
+        $partial = "$target.partial"
+        Copy-Item -LiteralPath $exe -Destination $partial -Force -ErrorAction 'Stop'
+        if ( ( Get-Item -LiteralPath $partial ).Length -ne ( Get-Item -LiteralPath $exe ).Length ) {
+            throw 'the copied file is not the same size as the one on the stick'
+        }
+        Move-Item -LiteralPath $partial -Destination $target -Force -ErrorAction 'Stop'
+
+        # A program that came from a browser download carries a "from the
+        # internet" mark, and the copy keeps it, so Windows would warn
+        # whoever opens it. Clear it on the copy (the stick is left alone).
+        Unblock-File -LiteralPath $target -ErrorAction SilentlyContinue
+
+        $size = '{0:N0} MB' -f ( ( Get-Item -LiteralPath $target ).Length / 1MB )
+        Add-CPSInstallerLog -Path $LogPath -Lines @( "[CPS] Copied $size" )
+        return @{ Success = $true; Path = $target; Error = '' }
+
+    } catch {
+        $msg = $_.Exception.Message
+        Add-CPSInstallerLog -Path $LogPath -Lines @( "[CPS] Could not copy it: $msg" )
+        if ( $partial ) { Remove-Item -LiteralPath $partial -Force -ErrorAction SilentlyContinue }
+        return @{ Success = $false; Path = ''; Error = $msg }
+    } finally {
+        if ( $tmp ) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+
+function Remove-CPSPortableApp {
+    <#
+        Takes a portable app off again: its Program Files folder and its
+        Start menu and desktop shortcuts. Returns $true if anything was there.
+    #>
+    param(
+        [Parameter(Mandatory)] [string] $Folder,
+        [string] $ShortcutName = ''
+    )
+
+    $removed = $false
+    $places = @()
+    if ( $ShortcutName ) {
+        $places += Join-Path $env:AllUsersProfile "Microsoft\Windows\Start Menu\Programs\$ShortcutName.lnk"
+        $places += Join-Path $env:Public "Desktop\$ShortcutName.lnk"
+    }
+    foreach ( $lnk in $places ) {
+        if ( Test-Path -LiteralPath $lnk ) {
+            Remove-Item -LiteralPath $lnk -Force -ErrorAction 'Stop'
+            $removed = $true
+        }
+    }
+
+    # Never anything but a folder of its own under Program Files.
+    $pf = $env:ProgramFiles.TrimEnd( '\' ) + '\'
+    if ( $Folder.TrimEnd( '\' ).Length -le $pf.Length -or -not $Folder.StartsWith( $pf, [System.StringComparison]::OrdinalIgnoreCase ) ) {
+        throw "refusing to delete '$Folder' - it is not a folder inside $pf"
+    }
+    if ( Test-Path -LiteralPath $Folder ) {
+        Remove-Item -LiteralPath $Folder -Recurse -Force -ErrorAction 'Stop'
+        $removed = $true
+    }
+    return $removed
+}
+
+
+# ---------------------------------------------------------------------------
 # FOLDERS
 # ---------------------------------------------------------------------------
 
