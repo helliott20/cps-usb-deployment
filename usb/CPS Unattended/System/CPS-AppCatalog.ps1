@@ -31,7 +31,10 @@
     Direct       Static "evergreen" URL that always serves the current version.
                  Fields: Url
     GitHubLatest Newest release asset from a GitHub repo.
-                 Fields: Repo (owner/name), AssetMatch (wildcard pattern)
+                 Fields: Repo (owner/name), AssetMatch (wildcard pattern),
+                 AlwaysCheck ($true: compare with GitHub's SHA-256 on every
+                 refresh and online build, not only when the copy is old -
+                 for a release rebuilt in place under the same tag)
     AdobeReader  Adobe's version API, then builds the ardownload3 URL.
     DbAudio      d&b audiotechnik swupdate server, with version probing.
                  Fields: Product, Major, Minor, Patch (known-good starting point)
@@ -100,7 +103,10 @@ function Find-CPSInstaller {
     if ( [string]::IsNullOrWhiteSpace( $pattern ) ) { return $null }
     if ( -not ( Test-Path -LiteralPath $script:SoftwareDir ) ) { return $null }
 
+    # Never a half-finished download (Save-CPSDownload writes <file>.partial
+    # and renames it when done), which a pattern ending in .* would match.
     $match = Get-ChildItem -LiteralPath $script:SoftwareDir -Filter $pattern -File -Recurse -ErrorAction SilentlyContinue |
+             Where-Object { $_.Name -notlike '*.partial' } |
              Sort-Object -Property 'LastWriteTime' -Descending |
              Select-Object -First 1
 
@@ -375,20 +381,22 @@ function Get-CPSAppCatalog {
         Category = 'Core'
         Default  = $true
         SubHire  = $true
-        # A CPS tool, not a vendor download: one self-contained program
-        # (a PyInstaller build with PyMuPDF and python-pptx inside, so it does
-        # not need PowerPoint or anything else installed). It has no
+        # Harry's own tool (github.com/helliott20/pdf2pptx): one self-contained
+        # program (a PyInstaller build with PyMuPDF and python-pptx inside, so
+        # it does not need PowerPoint or anything else installed). It has no
         # installer, so it is copied into Program Files instead.
         #
-        # Put the .exe anywhere under Software\ on the stick. The zip it came
-        # in works too, unopened.
-        File        = 'PDF to PowerPoint.exe'
+        # Every push to that repo's main branch rebuilds the release tagged
+        # "latest" in place, so its version never changes name. AlwaysCheck
+        # makes option 3, and a build that has internet, compare the stick's
+        # copy with GitHub's SHA-256 every time instead of trusting its age,
+        # and fetch it only when it differs. Offline, the stick's copy is used.
+        #
+        # A hand-copied 'PDF to PowerPoint.exe' anywhere under Software\ also
+        # works (the newest file matching FilePattern is used).
+        File        = 'PDF-to-PowerPoint-Windows.zip'
         FilePattern = 'PDF*to*PowerPoint*.*'
-        Source   = @{
-            Type         = 'Manual'
-            PageUrl      = ''   # not on the internet
-            Instructions = "Copy 'PDF to PowerPoint.exe', or the PDF-to-PowerPoint-Windows.zip it came in, into Software\Manual\ on the stick."
-        }
+        Source   = @{ Type = 'GitHubLatest'; Repo = 'helliott20/pdf2pptx'; AssetMatch = '*Windows*.zip'; AlwaysCheck = $true }
         Install  = @{
             Type     = 'portable'
             ExeName  = 'PDF to PowerPoint.exe'
@@ -398,7 +406,7 @@ function Get-CPSAppCatalog {
         Detect   = {
             Test-CPSAppInstalled -Paths @( "$env:ProgramFiles\PDF to PowerPoint\PDF to PowerPoint.exe" )
         }
-        Notes    = 'Converts PDF slides into a PowerPoint file. A single program with no installer, so it is copied to C:\Program Files\PDF to PowerPoint with a Start menu entry for every account. Not downloadable: copy it onto the stick by hand. Takes a few seconds to open, because it unpacks itself each time it starts.'
+        Notes    = 'Converts PDF slides into a PowerPoint file. A single program with no installer, so it is copied to C:\Program Files\PDF to PowerPoint with a Start menu entry for every account. Downloaded from its GitHub releases, checked for a new build every time there is internet. Takes a few seconds to open, because it unpacks itself each time it starts.'
     }
 
     # -----------------------------------------------------------------------

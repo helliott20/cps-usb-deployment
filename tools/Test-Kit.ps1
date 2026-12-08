@@ -457,12 +457,37 @@ try {
         Pass 'PDF to PowerPoint is in the catalogue and finds its .exe or its .zip'
     } else { Fail 'PDF to PowerPoint is missing from the catalogue or its FilePattern misses the .exe or .zip' }
 
+    if ( $pdf.Count -eq 1 -and $pdf[0].Source.Type -eq 'GitHubLatest' -and $pdf[0].Source.Repo -eq 'helliott20/pdf2pptx' -and
+         $pdf[0].Source.AlwaysCheck -and 'PDF-to-PowerPoint-Windows.zip' -like $pdf[0].Source.AssetMatch -and
+         $pdf[0].File -like $pdf[0].FilePattern ) {
+        Pass 'PDF to PowerPoint comes from its GitHub release and is checked every time'
+    } else { Fail 'PDF to PowerPoint is not set to download from helliott20/pdf2pptx with AlwaysCheck' }
+
     $box = Join-Path ( [System.IO.Path]::GetTempPath() ) ( 'CPSPortTest_' + [guid]::NewGuid().ToString( 'N' ) )
     $stick = Join-Path $box 'stick'
     New-Item -Path ( Join-Path $stick 'inner' ) -ItemType 'Directory' -Force | Out-Null
     $exeName = 'PDF to PowerPoint.exe'
     $fake = Join-Path $stick $exeName
     [System.IO.File]::WriteAllBytes( $fake, [byte[]]( 1..200 | ForEach-Object { $_ % 256 } ) )
+
+    # SHA-256 comparison against GitHub's digest.
+    . ( Join-Path $kit 'System\CPS-Download.ps1' )
+    $hash = ( Get-FileHash -LiteralPath $fake -Algorithm 'SHA256' ).Hash.ToLowerInvariant()
+    if ( ( Test-CPSSameFile -Path $fake -Sha256 $hash ) -and -not ( Test-CPSSameFile -Path $fake -Sha256 ( '0' * 64 ) ) -and
+         -not ( Test-CPSSameFile -Path ( Join-Path $box 'missing.zip' ) -Sha256 $hash ) ) {
+        Pass "the stick's copy is compared with GitHub's SHA-256"
+    } else { Fail 'Test-CPSSameFile gets the SHA-256 comparison wrong' }
+
+    # A half-finished download is never taken for the installer.
+    $savedSoftware = $script:SoftwareDir
+    $script:SoftwareDir = $stick
+    $partialFile = Join-Path $stick 'PDF-to-PowerPoint-Windows.zip.partial'
+    [System.IO.File]::WriteAllBytes( $partialFile, [byte[]] @( 1, 2, 3 ) )
+    $picked = Find-CPSInstaller -App $pdf[0]
+    $script:SoftwareDir = $savedSoftware
+    Remove-Item -LiteralPath $partialFile -Force
+    if ( $picked -and $picked -notlike '*.partial' ) { Pass 'a half-finished download is never picked as the installer' }
+    else { Fail "Find-CPSInstaller picked '$picked'" }
     Add-Type -AssemblyName 'System.IO.Compression.FileSystem'
     Copy-Item -LiteralPath $fake -Destination ( Join-Path $stick 'inner' )
     $innerZip = Join-Path $stick 'PDF-to-PowerPoint-Windows.zip'

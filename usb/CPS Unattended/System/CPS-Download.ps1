@@ -126,6 +126,22 @@ function Test-CPSInternet {
 # then fall back - turning a 30-second probe into a 30-minute one.
 $script:CPSSchemeCache = @{}
 
+function Test-CPSSameFile {
+    <#
+        $true if the file at -Path has the SHA-256 -Sha256 (hex). $false if it
+        differs, is missing or cannot be read. Never throws.
+    #>
+    param( [string] $Path, [string] $Sha256 )
+    if ( -not $Path -or -not $Sha256 -or -not ( Test-Path -LiteralPath $Path ) ) { return $false }
+    try {
+        $h = ( Get-FileHash -LiteralPath $Path -Algorithm 'SHA256' -ErrorAction 'Stop' ).Hash
+        return ( $h -ieq $Sha256 )
+    } catch {
+        return $false
+    }
+}
+
+
 function Get-CPSRemoteSize {
     <#
         Returns the size in bytes the server reports for a URL, or $null if it
@@ -403,9 +419,18 @@ function Get-CPSGitHubLatestAsset {
             return $null
         }
 
+        # GitHub publishes each asset's SHA-256 ("sha256:<hex>"). With it the
+        # refresh can tell whether the copy on the stick is exactly this
+        # build, which matters for a release that keeps the same tag and is
+        # rebuilt in place (PDF to PowerPoint's "latest").
+        $sha = ''
+        if ( $asset.digest -and [string] $asset.digest -match '^sha256:([0-9a-fA-F]{64})$' ) { $sha = $Matches[1].ToLowerInvariant() }
+
         return @{
             Version = $rel.tag_name
             Url     = $asset.browser_download_url
+            Size    = [long] $asset.size
+            Sha256  = $sha
         }
     } catch {
         # The usual causes, in order: GitHub's unauthenticated API allows only

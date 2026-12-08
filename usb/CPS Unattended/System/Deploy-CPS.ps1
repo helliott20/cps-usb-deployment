@@ -731,7 +731,7 @@ function Update-CPSAppFromInternet {
 
         $ageDays = ( ( Get-Date ) - $downloadedOn ).TotalDays
 
-        if ( $ageDays -lt $maxAge ) {
+        if ( $ageDays -lt $maxAge -and -not $App.Source.AlwaysCheck ) {
             Write-CPSLog "$( $App.Name ): using the USB copy ($( [math]::Round( $ageDays ) ) days old)" -Level 'SKIP'
             return $App.InstallerPath
         }
@@ -749,6 +749,13 @@ function Update-CPSAppFromInternet {
         if ( -not $resolved -or -not $resolved.Url ) { return $App.InstallerPath }
 
         $dest = Join-Path $script:InstallersDir $App.File
+
+        # GitHub gave the file's SHA-256: if the stick already has exactly
+        # that build, there is nothing to download.
+        if ( $resolved.Sha256 -and ( Test-CPSSameFile -Path $dest -Sha256 $resolved.Sha256 ) ) {
+            Write-CPSLog "$( $App.Name ): the USB copy is the latest build" -Level 'SKIP'
+            return $dest
+        }
         $r = Save-CPSDownload -Url $resolved.Url -Destination $dest -DisplayName $App.Name
 
         if ( $r.Success ) {
