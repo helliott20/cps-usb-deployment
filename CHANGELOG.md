@@ -7,6 +7,8 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-08
+
 ### Added
 - **A fresh build updates the stick first.** When a new Windows build starts and the laptop has internet (Windows Setup's Wi-Fi, a cable, or the stick's Wi-Fi networks, which it tries if needed), it runs the same update as menu option 8 before anything else, then carries on with the new scripts. The stick keeps the update, so later builds and copies of it get it too. It only replaces the kit's own files: never `Software\`, `CPS-Local.ps1` or `autounattend.xml`, and it fixes the answer file's Wi-Fi line for the next build. No internet, or GitHub not answering within 5 minutes: it builds with the scripts already on the stick. Turn it off with `AutoUpdate = $false`. Sub-hires (option 1) do not do this.
 
