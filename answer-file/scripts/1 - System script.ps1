@@ -201,6 +201,13 @@ $ErrorActionPreference = 'Continue'
                               -ArgumentList @( '/i', "`"$chromeMsi`"", '/qn', '/norestart' ) `
                               -PassThru -NoNewWindow -ErrorAction 'SilentlyContinue'
 
+        # Touching .Handle straight away is what makes .ExitCode work later.
+        # Start-Process -PassThru does not keep the process handle, so once the
+        # process has exited .ExitCode comes back empty - the 8 Dec build's log
+        # said "exit code " and "DISM returned  - default browser NOT changed"
+        # when both had in fact worked.
+        if ( $proc ) { $null = $proc.Handle }
+
         if ( $proc ) {
             if ( $proc.WaitForExit( 10 * 60 * 1000 ) ) {
                 Write-Host "Chrome installer finished with exit code $( $proc.ExitCode )"
@@ -222,6 +229,7 @@ $ErrorActionPreference = 'Continue'
         $dism = Start-Process -FilePath 'dism.exe' `
                               -ArgumentList @( '/online', "/import-defaultappassociations:`"$assoc`"" ) `
                               -PassThru -NoNewWindow -ErrorAction 'SilentlyContinue'
+        if ( $dism ) { $null = $dism.Handle }   # see the Chrome note above
         if ( $dism ) {
             if ( $dism.WaitForExit( 5 * 60 * 1000 ) ) {
                 if ( $dism.ExitCode -eq 0 ) {
