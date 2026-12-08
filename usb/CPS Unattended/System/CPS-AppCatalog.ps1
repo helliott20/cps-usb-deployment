@@ -745,6 +745,17 @@ function Get-CPSTweakCatalog {
         Action  = { Disable-CPSAIFeatures }
     }
 
+    # Before TaskbarPins: that restarts Explorer, which is when the account
+    # running the build picks this up.
+    $tweaks += @{
+        Key     = 'TaskbarMainDisplay'
+        Name    = 'Taskbar on the main display only'
+        Default = $true
+        SubHire = $true
+        Notes   = 'Turns off "Show my taskbar on all displays" for the CPS and Client accounts and every account created later, so no taskbar appears across the bottom of the projector or LED wall. It is a normal setting, not a lock: it can be turned back on in Settings > Personalisation > Taskbar > Taskbar behaviours. Reset (menu option R) puts it back.'
+        Action  = { Set-CPSTaskbarMainDisplayOnly }
+    }
+
     $tweaks += @{
         Key     = 'TaskbarPins'
         Name    = 'Set up the taskbar (Explorer, Chrome, PowerPoint)'

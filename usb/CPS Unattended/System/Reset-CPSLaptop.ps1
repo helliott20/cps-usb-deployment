@@ -22,8 +22,8 @@
     -----------------
       The settings tasks listed in ResetTasks in CPS-Config.ps1: by default
       the stick's Wi-Fi networks, folders, power, screen saver, update restarts, wallpaper and lock screen
-      (for every account), OBS profile and scenes, firewall rules and the AI
-      settings.
+      (for every account), taskbar on the main display only (for every
+      account), OBS profile and scenes, firewall rules and the AI settings.
 
     WHAT IT NEVER TOUCHES
     ---------------------

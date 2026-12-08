@@ -2527,6 +2527,172 @@ $pinBlock
 }
 
 
+function Invoke-CPSOnHiveFile {
+    <#
+        Loads a user registry hive file (an NTUSER.DAT) under HKEY_USERS, runs
+        -Action with the hive's PowerShell root ('Registry::HKEY_USERS\<mount>'),
+        and always unloads it again.
+
+        The unload fails while PowerShell still holds a handle into the hive,
+        which is why the garbage collect and the retry are not optional: a hive
+        left mounted locks the file and can stop that account signing in.
+
+        Returns $true if the hive loaded and -Action ran without throwing.
+    #>
+    param(
+        [Parameter( Mandatory = $true )] [string] $HiveFile,
+        [Parameter( Mandatory = $true )] [string] $Mount,
+        [Parameter( Mandatory = $true )] [scriptblock] $Action
+    )
+
+    if ( -not ( Test-Path -LiteralPath $HiveFile ) ) { return $false }
+
+    $null = & reg.exe load "HKU\$Mount" $HiveFile 2>&1
+    if ( $LASTEXITCODE -ne 0 ) {
+        Write-CPSLog "Could not load the registry hive $HiveFile" -Level 'WARN'
+        return $false
+    }
+
+    $ok = $false
+    try {
+        & $Action "Registry::HKEY_USERS\$Mount"
+        $ok = $true
+    } catch {
+        Write-CPSLog "Problem writing the registry hive $HiveFile - $( $_.Exception.Message )" -Level 'WARN'
+    } finally {
+        [gc]::Collect()
+        [gc]::WaitForPendingFinalizers()
+        Start-Sleep -Milliseconds 500
+        $null = & reg.exe unload "HKU\$Mount" 2>&1
+        if ( $LASTEXITCODE -ne 0 ) {
+            Start-Sleep -Seconds 2
+            [gc]::Collect()
+            $null = & reg.exe unload "HKU\$Mount" 2>&1
+        }
+        if ( $LASTEXITCODE -ne 0 ) {
+            Write-CPSLog "Could not unload HKU\$Mount - restart before signing in to that account" -Level 'WARN'
+        }
+    }
+    return $ok
+}
+
+
+function Set-CPSTaskbarMainDisplayOnly {
+    <#
+        .SYNOPSIS
+        Turns off "Show my taskbar on all displays", so the taskbar is only on
+        the main display.
+
+        .DESCRIPTION
+        On a show the second display is the presentation output - a projector,
+        LED wall or confidence monitor - and Windows 11's default puts a
+        taskbar on it, across the bottom of the client's slides.
+
+        The setting is per user (MMTaskbarEnabled under Explorer\Advanced), not
+        a policy, so staff can still turn it back on in Settings. It is written
+        to three places so that every account starts with it off:
+
+          - the account running this
+          - the other kit accounts (CPS and Client) that already have a
+            profile, loaded from their NTUSER.DAT if they are not signed in.
+            On a fresh build they have no profile yet; on a reset they do, and
+            the last job may have turned it back on.
+          - the Default profile, which every account signing in for the first
+            time is copied from
+
+        Explorer reads it when it starts, so it shows at the next sign-in (the
+        taskbar pins task, which runs after this, restarts Explorer for the
+        account running the build).
+
+        -Accounts and -DefaultHive exist for the tests; the build uses the
+        defaults.
+    #>
+    param(
+        [string[]] $Accounts,
+        [string]   $DefaultHive = 'C:\Users\Default\NTUSER.DAT'
+    )
+
+    # Literal path inside the block: it also runs from Invoke-CPSOnHiveFile.
+    $write = {
+        param( [string] $Root )
+        $key = "$Root\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
+        if ( -not ( Test-Path -LiteralPath $key ) ) { New-Item -Path $key -Force | Out-Null }
+        Set-ItemProperty -LiteralPath $key -Name 'MMTaskbarEnabled' -Type 'DWord' -Value 0 -Force -ErrorAction 'Stop'
+    }
+
+    if ( -not $PSBoundParameters.ContainsKey( 'Accounts' ) ) {
+        $Accounts = @( 'CPS', 'Client' )
+        if ( $script:CPSConfigCache ) {
+            $fromConfig = @( $script:CPSConfigCache.AdminAccountName, $script:CPSConfigCache.ClientAccountName ) | Where-Object { $_ }
+            if ( $fromConfig ) { $Accounts = @( $fromConfig ) }
+        }
+    }
+
+    $done   = New-Object System.Collections.Generic.List[string]
+    $failed = New-Object System.Collections.Generic.List[string]
+
+    # --- The account running this ---
+    $me = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+    $myName = ( $me.Name -split '\\' )[-1]
+    try {
+        & $write 'HKCU:'
+        $done.Add( $myName )
+    } catch {
+        Write-CPSLog "Could not set it for $myName - $( $_.Exception.Message )" -Level 'WARN'
+        $failed.Add( $myName )
+    }
+
+    # --- The other kit accounts that already have a profile ---
+    foreach ( $p in @( Get-CimInstance -ClassName 'Win32_UserProfile' -ErrorAction SilentlyContinue ) ) {
+        if ( $p.Special -or $p.SID -eq $me.User.Value ) { continue }
+        # Match on the account the SID belongs to, not the folder name, which
+        # can carry a suffix (Client.LAPTOP-12) if the profile was recreated.
+        $account = $null
+        try {
+            $account = ( New-Object System.Security.Principal.SecurityIdentifier( $p.SID ) ).Translate( [System.Security.Principal.NTAccount] ).Value
+            $account = ( $account -split '\\' )[-1]
+        } catch { $account = Split-Path -Leaf $p.LocalPath }
+        if ( $Accounts -notcontains $account ) { continue }
+
+        if ( Test-Path -LiteralPath "Registry::HKEY_USERS\$( $p.SID )" ) {
+            # Signed in (or otherwise loaded): write to the live hive.
+            try {
+                & $write "Registry::HKEY_USERS\$( $p.SID )"
+                $done.Add( $account )
+            } catch {
+                Write-CPSLog "Could not set it for $account - $( $_.Exception.Message )" -Level 'WARN'
+                $failed.Add( $account )
+            }
+        } else {
+            $mount = 'CPSTaskbar_' + ( $account -replace '[^A-Za-z0-9]', '' )
+            if ( Invoke-CPSOnHiveFile -HiveFile ( Join-Path $p.LocalPath 'NTUSER.DAT' ) -Mount $mount -Action $write ) {
+                $done.Add( $account )
+            } else {
+                $failed.Add( $account )
+            }
+        }
+    }
+
+    # --- New accounts, via the Default profile ---
+    if ( Test-Path -LiteralPath $DefaultHive ) {
+        if ( Invoke-CPSOnHiveFile -HiveFile $DefaultHive -Mount 'CPSTaskbarDefault' -Action $write ) {
+            $done.Add( 'new accounts' )
+        } else {
+            $failed.Add( 'new accounts' )
+        }
+    } else {
+        Write-CPSLog "No Default profile hive at $DefaultHive - accounts created later keep Windows' default" -Level 'WARN'
+    }
+
+    if ( $done.Count -gt 0 ) {
+        Write-CPSLog ( 'Taskbar on the main display only for {0}' -f ( $done -join ', ' ) ) -Level 'OK'
+    }
+    if ( $failed.Count -gt 0 ) {
+        Write-CPSLog ( 'Could not set the taskbar to the main display only for {0}' -f ( $failed -join ', ' ) ) -Level 'WARN'
+    }
+}
+
+
 # ---------------------------------------------------------------------------
 # WI-FI NETWORKS
 # ---------------------------------------------------------------------------

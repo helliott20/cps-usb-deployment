@@ -463,9 +463,9 @@ if ( $WhatIf ) {
 #   company creates afterwards silently inherits them.
 #
 #   Mirrors the REGISTRY POLICIES written by Disable-CPSAIFeatures,
-#   Block-CPSBloatReturning, Set-CPSUserBloatSettings and
-#   Set-CPSDefaultHiveSettings in CPS-Tasks.ps1. If you add a policy there,
-#   undo it here.
+#   Block-CPSBloatReturning, Set-CPSUserBloatSettings,
+#   Set-CPSDefaultHiveSettings and Set-CPSTaskbarMainDisplayOnly in
+#   CPS-Tasks.ps1. If you add a policy there, undo it here.
 #
 #   THREE places get written, so three get cleaned:
 #     HKLM                        - machine-wide policy
@@ -502,10 +502,12 @@ $cpsPolicyValues = @(
 )
 
 # Per-user values. Applied to BOTH the current user and the Default profile,
-# because Set-CPSUserBloatSettings is called once for each.
+# because Set-CPSUserBloatSettings is called once for each. MMTaskbarEnabled
+# is Set-CPSTaskbarMainDisplayOnly's (taskbar on the main display only);
+# removing it gives the owner Windows' default back.
 $cpsUserValues = @(
     @{ Sub = 'Software\Policies\Microsoft\Windows\Explorer'; Names = @( 'DisableSearchBoxSuggestions', 'HideRecommendedSection' ) }
-    @{ Sub = 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; Names = @( 'Start_IrisRecommendations', 'ShowCopilotButton', 'TaskbarDa' ) }
+    @{ Sub = 'Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'; Names = @( 'Start_IrisRecommendations', 'ShowCopilotButton', 'TaskbarDa', 'MMTaskbarEnabled' ) }
     @{ Sub = 'Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement'; Names = @( 'ScoobeSystemSettingEnabled' ) }
     @{ Sub = 'Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'; Names = @(
         'SilentInstalledAppsEnabled', 'PreInstalledAppsEnabled', 'OemPreInstalledAppsEnabled',
