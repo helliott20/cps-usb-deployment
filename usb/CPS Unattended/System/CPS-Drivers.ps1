@@ -284,6 +284,100 @@ function Invoke-CPSSoundSnapshot {
 }
 
 
+function Install-CPSHPAudioSoftPaq {
+    <#
+        .SYNOPSIS
+        Installs HP's current audio driver SoftPaq for this model with HP's
+        own installer, whatever HP Image Assistant thinks.
+
+        .DESCRIPTION
+        Windows Update puts the sound drivers on a fresh ProBook piece by
+        piece, and not the set HP currently ship: an older AMD audio
+        co-processor driver (6.0.3.122 against HP's 6.2610.1.6, without its
+        extension) and an older Fortemedia effects driver (6124 against
+        6128). HP Image Assistant then skips HP's audio SoftPaq, because it
+        only compares the Realtek driver's version, which is the same.
+        This installs the SoftPaq HP list for the model, so the laptop gets
+        the exact set HP tested together.
+
+        Uses a copy kept on the USB (Software\HP\SoftPaqs\<model>\) when
+        there is no internet. Logs and carries on if anything fails.
+    #>
+    param( [hashtable] $Hardware )
+    if ( -not $Hardware.IsHP -or "$( $Hardware.PlatformId )" -notmatch '^[0-9A-Fa-f]{4}$' ) { return }
+    $plat  = "$( $Hardware.PlatformId )".ToUpperInvariant()
+    $cache = Join-Path $script:HPDir "SoftPaqs\$plat"
+    if ( -not ( Test-CPSFolderWritable -Path $cache ) ) { $cache = Join-Path $env:TEMP 'CPS-HPAudio' }
+    [void] [System.IO.Directory]::CreateDirectory( $cache )
+
+    $sp = $null
+    try {
+        $sp = @( Get-CPSHPSoftPaqs -PlatformId $plat -Category 'Driver - Audio' -NamePattern 'Audio Driver' ) | Select-Object -First 1
+    } catch {
+        Write-CPSLog "HP audio driver: could not read HP's list for $plat - $( $_.Exception.Message )" -Level 'INFO'
+    }
+
+    $exe = $null
+    if ( $sp ) {
+        $exe = Join-Path $cache "$( $sp.Id ).exe"
+        $ok = ( Test-Path -LiteralPath $exe ) -and ( -not $sp.Sha256 -or ( Get-FileHash -LiteralPath $exe -Algorithm 'SHA256' ).Hash -eq $sp.Sha256 )
+        if ( -not $ok ) {
+            Write-CPSLog "HP audio driver: downloading $( $sp.Id ) ($( $sp.Name ) $( $sp.Version ), $( [math]::Round( $sp.Size / 1MB ) ) MB)..." -Level 'INFO'
+            $r = Save-CPSDownload -Url $sp.Url -Destination $exe -DisplayName $sp.Name
+            if ( -not $r.Success -or ( $sp.Sha256 -and ( Get-FileHash -LiteralPath $exe -Algorithm 'SHA256' ).Hash -ne $sp.Sha256 ) ) {
+                Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
+                Write-CPSLog "HP audio driver: the download of $( $sp.Id ) failed or was corrupt" -Level 'WARN'
+                $exe = $null
+            }
+        }
+    }
+    if ( -not $exe ) {
+        # Offline: the newest audio SoftPaq kept on the USB, if any.
+        $exe = Get-ChildItem -LiteralPath $cache -Filter 'sp*.exe' -File -ErrorAction SilentlyContinue |
+            Where-Object { ( Get-Item $_.FullName ).VersionInfo.FileDescription -match 'Audio' } |
+            Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
+        if ( -not $exe ) { Write-CPSLog 'HP audio driver: none on the USB and no internet - skipped' -Level 'WARN'; return }
+    }
+
+    $id   = [System.IO.Path]::GetFileNameWithoutExtension( $exe )
+    $work = Join-Path $env:TEMP "CPS-$id"
+    if ( Test-Path -LiteralPath $work ) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+    $p = Start-Process -FilePath $exe -ArgumentList @( '/s', '/e', '/f', "`"$work`"" ) -PassThru -WindowStyle 'Hidden'
+    if ( -not $p.WaitForExit( 600000 ) ) { try { $p.Kill() } catch { } }
+
+    # HP's own silent install command, from the SoftPaq's .cva file.
+    $cmd = 'HPUP.exe'
+    $cva = Get-ChildItem -LiteralPath $work -Filter '*.cva' -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ( $cva ) {
+        $line = Get-Content -LiteralPath $cva.FullName | Where-Object { $_ -match '^\s*SilentInstall\s*=' } | Select-Object -First 1
+        if ( $line ) { $cmd = ( $line -replace '^\s*SilentInstall\s*=\s*', '' ).Trim().Trim( '"' ) }
+    }
+    $file = $cmd; $cmdArgs = ''
+    if ( $cmd -match '^(\S+\.exe)\s+(.*)$' ) { $file = $Matches[1]; $cmdArgs = $Matches[2] }
+    $setup = Join-Path $work $file
+    if ( -not ( Test-Path -LiteralPath $setup ) ) {
+        Write-CPSLog "HP audio driver: $file not found in $id - skipped" -Level 'WARN'
+        return
+    }
+
+    Write-CPSLog "HP audio driver: installing $id with HP's installer (a few minutes)..." -Level 'INFO'
+    $started = Get-Date
+    $sp2 = @{ FilePath = $setup; WorkingDirectory = $work; PassThru = $true; WindowStyle = 'Hidden' }
+    if ( $cmdArgs ) { $sp2.ArgumentList = $cmdArgs }
+    $p = Start-Process @sp2
+    if ( -not $p.WaitForExit( 1200000 ) ) {
+        try { $p.Kill() } catch { }
+        Write-CPSLog "HP audio driver: $id was still running after 20 minutes and was stopped" -Level 'WARN'
+        return
+    }
+    $code = $p.ExitCode
+    $mins = [math]::Round( ( ( Get-Date ) - $started ).TotalMinutes, 1 )
+    $lvl  = if ( $code -in @( 0, 3010, 1641 ) ) { 'OK' } else { 'WARN' }
+    Write-CPSLog "HP audio driver: $id finished with code $code ($mins min)$( if ( $code -eq 3010 ) { ' - restart needed' } )" -Level $lvl
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+
 function Reset-CPSAudioServices {
     <#
         .SYNOPSIS
@@ -493,6 +587,8 @@ function Install-CPSHPDrivers {
 
     if ( -not $ListOnly ) {
         Invoke-CPSSoundSnapshot -Stage 'hp-after'
+        Install-CPSHPAudioSoftPaq -Hardware $hw
+        Invoke-CPSSoundSnapshot -Stage 'hp-audio'
         Reset-CPSAudioServices
         Install-CPSSoundDiag
     }
@@ -734,11 +830,26 @@ function Expand-CPSCabXml {
 function Get-CPSHPNetworkSoftPaqs {
     <#
         .SYNOPSIS
-        Reads HP's reference list for one platform and returns the current
-        Wi-Fi and Ethernet driver SoftPaqs: @( @{ Id; Name; Url; Sha256; Size } ).
+        The current Wi-Fi and Ethernet driver SoftPaqs for one platform.
     #>
     [CmdletBinding()]
     param( [Parameter(Mandatory)] [string] $PlatformId )
+    Get-CPSHPSoftPaqs -PlatformId $PlatformId -Category 'Driver - Network' -NamePattern 'Wireless LAN|WLAN|Wi-?Fi|Ethernet Controller'
+}
+
+
+function Get-CPSHPSoftPaqs {
+    <#
+        .SYNOPSIS
+        Reads HP's reference list for one platform and returns its current
+        SoftPaqs in one category: @( @{ Id; Name; Version; Url; Sha256; Size } ).
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $PlatformId,
+        [Parameter(Mandatory)] [string] $Category,
+        [string] $NamePattern = '.'
+    )
 
     $plat = $PlatformId.Trim().ToLowerInvariant()
     $tmp  = Join-Path $env:TEMP ( 'cps-hpref-' + [guid]::NewGuid().ToString( 'N' ) )
@@ -764,11 +875,11 @@ function Get-CPSHPNetworkSoftPaqs {
         $out = @()
         # Solutions only - Solutions-Superseded holds the older versions.
         foreach ( $u in @( $xml.SelectNodes( '/ImagePal/Solutions/UpdateInfo' ) ) ) {
-            if ( $u.Category -ne 'Driver - Network' ) { continue }
-            if ( $u.Name -notmatch 'Wireless LAN|WLAN|Wi-?Fi|Ethernet Controller' ) { continue }
+            if ( $u.Category -ne $Category ) { continue }
+            if ( $u.Name -notmatch $NamePattern ) { continue }
             $link = "$( $u.Url )"
             if ( $link -notmatch '^https?://' ) { $link = "https://$link" }
-            $out += @{ Id = "$( $u.Id )"; Name = "$( $u.Name )"; Url = $link; Sha256 = "$( $u.SHA256 )"; Size = [long] "0$( $u.Size )" }
+            $out += @{ Id = "$( $u.Id )"; Name = "$( $u.Name )"; Version = "$( $u.Version )"; Url = $link; Sha256 = "$( $u.SHA256 )"; Size = [long] "0$( $u.Size )" }
         }
         return $out
     } finally {
