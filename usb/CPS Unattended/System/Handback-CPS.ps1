@@ -674,35 +674,52 @@ if ( $WhatIf ) {
     }
     Write-CPSLog 'If the deploy was run from a different account, log into that one and run this again' -Level 'INFO'
 
-    # --- Default browser ----------------------------------------------------
-    # The deploy imports an OEM associations XML making Chrome the default for
-    # any account created afterwards. That file sits in C:\Windows\System32 and
-    # would otherwise keep pushing Chrome onto every new account the hire
-    # company makes, long after the laptop has gone back.
+    # --- Default apps -------------------------------------------------------
+    # The deploy imports an OEM associations XML (CPS-DefaultApps.xml: Chrome,
+    # Photos, VLC) for any account created afterwards. That file sits in
+    # C:\Windows\System32 and would otherwise keep pushing CPS's choices onto
+    # every new account the hire company makes, long after the laptop has
+    # gone back.
+    #
+    # The import REPLACED Windows' own list there rather than adding to it, so
+    # simply removing ours would leave new accounts with no default at all for
+    # pictures and the like. The deploy keeps Windows' own list first
+    # (Save-CPSWindowsDefaultApps); put that back if it is there, and only
+    # remove the file when there is nothing to put back.
     #
     # Accounts that already exist are unaffected either way - Windows will not
     # let a script change a signed-in user's default browser, which is the same
     # restriction that made this awkward to set in the first place.
     try {
-        $oem = Join-Path $env:SystemRoot 'System32\OEMDefaultAssociations.xml'
-        if ( Test-Path -LiteralPath $oem ) {
-            $proc = Start-Process -FilePath 'dism.exe' `
-                                  -ArgumentList @( '/online', '/remove-defaultappassociations' ) `
+        $oem    = Join-Path $env:SystemRoot 'System32\OEMDefaultAssociations.xml'
+        $before = $script:CPSWindowsDefaultAppsBackup
+        $dismArgs = $null
+        $what     = ''
+        if ( $before -and ( Test-Path -LiteralPath $before ) ) {
+            $dismArgs = @( '/online', "/import-defaultappassociations:`"$before`"" )
+            $what     = 'Windows'' own default apps put back for new accounts'
+        } elseif ( Test-Path -LiteralPath $oem ) {
+            $dismArgs = @( '/online', '/remove-defaultappassociations' )
+            $what     = 'Default app associations removed - new accounts get the Windows defaults again, not Chrome'
+        }
+        if ( $dismArgs ) {
+            $proc = Start-Process -FilePath 'dism.exe' -ArgumentList $dismArgs `
                                   -PassThru -WindowStyle 'Hidden' -ErrorAction 'Stop'
             $null = $proc.Handle   # without this, .ExitCode is empty once DISM has exited
             if ( -not $proc.WaitForExit( 5 * 60 * 1000 ) ) {
                 try { $proc.Kill() } catch { }
-                Write-CPSLog 'DISM took longer than 5 minutes removing the default app associations - Chrome may still be forced on new accounts' -Level 'WARN'
+                Write-CPSLog 'DISM took longer than 5 minutes resetting the default app associations - CPS''s defaults may still be forced on new accounts' -Level 'WARN'
             } elseif ( $proc.ExitCode -eq 0 ) {
-                Write-CPSLog 'Default app associations removed - new accounts get the Windows defaults again, not Chrome' -Level 'OK'
+                Write-CPSLog $what -Level 'OK'
+                if ( $before -and ( Test-Path -LiteralPath $before ) ) { Remove-Item -LiteralPath $before -Force -ErrorAction 'SilentlyContinue' }
             } else {
-                Write-CPSLog "DISM returned $( $proc.ExitCode ) removing default app associations - Chrome may still be forced on new accounts" -Level 'WARN'
+                Write-CPSLog "DISM returned $( $proc.ExitCode ) resetting default app associations - CPS's defaults may still be forced on new accounts" -Level 'WARN'
             }
         } else {
             Write-CPSLog 'No OEM default app associations set on this machine' -Level 'SKIP'
         }
     } catch {
-        Write-CPSLog "Could not remove the default app associations - $( $_.Exception.Message )" -Level 'WARN'
+        Write-CPSLog "Could not reset the default app associations - $( $_.Exception.Message )" -Level 'WARN'
     }
 
     # The deploy also tells Chrome never to ask to be the default

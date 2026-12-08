@@ -243,36 +243,60 @@ function ConvertFrom-CPSAnswerTemplate {
 
 
 # ===========================================================================
-# STICK WI-FI DURING WINDOWS SETUP
+# STICK SCRIPTS DURING WINDOWS SETUP
 # ===========================================================================
-# The answer file only holds one Wi-Fi network (the CPS one, from
-# schneegans.de). To have Windows Setup join any network on the stick's own
-# list (menu option 6) before its "connect you to a network" screen, the
-# answer file's specialize pass runs System\Add-CPSWifi.ps1 from the stick.
-# Only that call goes in the answer file: the passwords stay in CPS-Local.ps1.
+# The answer file's specialize pass runs a few scripts straight from the
+# stick, so they always come from the stick's current kit rather than from
+# whatever answer file the stick happens to have:
+#
+#   Add-CPSWifi.ps1           joins the stick's own Wi-Fi networks (menu
+#                             option 6) before Setup's "connect you to a
+#                             network" screen. The answer file only holds the
+#                             CPS one; the passwords stay in CPS-Local.ps1.
+#   Install-CPSEarlyApps.ps1  installs the apps that must be there before the
+#                             first sign-in (VLC), so the default apps reach
+#                             the CPS and Client accounts.
+#
+# Only the calls go in the answer file. They are added, in this order, after
+# schneegans' own specialize commands (which run the System script and so
+# install Chrome first), by the menu whenever one is missing.
 
+$CPSAnswerHooks = @(
+    @{ Script = 'Add-CPSWifi.ps1';          Description = 'CPS: Wi-Fi networks from the stick' }
+    @{ Script = 'Install-CPSEarlyApps.ps1'; Description = 'CPS: apps needed before the first sign-in' }
+)
 $CPSWifiHookScript = 'Add-CPSWifi.ps1'
 
-function Get-CPSWifiHookCommand {
+function Get-CPSAnswerHookCommand {
     # Under 259 characters, the limit for a RunSynchronousCommand Path.
-    $file = '%d:\CPS Unattended\System\' + $CPSWifiHookScript
+    param( [string] $Script = $CPSWifiHookScript )
+    $file = '%d:\CPS Unattended\System\' + $Script
     return ( 'cmd.exe /c for %d in (D E F G H I J K L M N O P Q R S T U V W X Y Z) do @if exist "{0}" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $file )
 }
+
+function Get-CPSWifiHookCommand { return ( Get-CPSAnswerHookCommand -Script $CPSWifiHookScript ) }
 
 function Test-CPSAnswerWifiHook {
     param( [string] $Text )
     return $Text.Contains( $CPSWifiHookScript )
 }
 
-function Add-CPSAnswerWifiHook {
-    <#
-        Adds the Add-CPSWifi.ps1 call to an answer file's specialize pass.
-        Returns the new text, or the same text if it is already there.
-        Throws if the file is not a Windows answer file.
-    #>
+function Get-CPSMissingAnswerHooks {
+    # The hooks this answer file does not call yet, in the order they belong.
     param( [string] $Text )
+    return @( $CPSAnswerHooks | Where-Object { -not $Text.Contains( $_.Script ) } )
+}
 
-    if ( Test-CPSAnswerWifiHook $Text ) { return $Text }
+function Add-CPSAnswerHook {
+    <#
+        Adds a call to one stick script (see $CPSAnswerHooks) to an answer
+        file's specialize pass, after the commands already there. Returns the
+        new text, or the same text if the call is already there. Throws if
+        the file is not a Windows answer file.
+    #>
+    param( [string] $Text, [string] $Script, [string] $Description )
+
+    if ( $Text.Contains( $Script ) ) { return $Text }
 
     $u   = 'urn:schemas-microsoft-com:unattend'
     $wcm = 'http://schemas.microsoft.com/WMIConfig/2002/State'
@@ -315,7 +339,7 @@ function Add-CPSAnswerWifiHook {
     $action = $xml.CreateAttribute( 'wcm', 'action', $wcm )
     $action.Value = 'add'
     [void] $cmd.Attributes.Append( $action )
-    foreach ( $pair in @( @( 'Order', [string] ( $max + 1 ) ), @( 'Path', ( Get-CPSWifiHookCommand ) ), @( 'Description', 'CPS: Wi-Fi networks from the stick' ) ) ) {
+    foreach ( $pair in @( @( 'Order', [string] ( $max + 1 ) ), @( 'Path', ( Get-CPSAnswerHookCommand -Script $Script ) ), @( 'Description', $Description ) ) ) {
         $e = $xml.CreateElement( $pair[0], $u )
         $e.InnerText = $pair[1]
         [void] $cmd.AppendChild( $e )
@@ -329,21 +353,40 @@ function Add-CPSAnswerWifiHook {
     return ( $out -replace '^(<\?xml[^>]*encoding=")utf-16(")', '${1}utf-8${2}' )
 }
 
-function Update-CPSAnswerFileWifi {
+function Add-CPSAnswerWifiHook {
+    param( [string] $Text )
+    return ( Add-CPSAnswerHook -Text $Text -Script $CPSWifiHookScript -Description 'CPS: Wi-Fi networks from the stick' )
+}
+
+function Add-CPSAnswerHooks {
+    # Every missing hook, in order. Returns the new text.
+    param( [string] $Text )
+    foreach ( $h in $CPSAnswerHooks ) { $Text = Add-CPSAnswerHook -Text $Text -Script $h.Script -Description $h.Description }
+    return $Text
+}
+
+function Update-CPSAnswerFileHooks {
     <#
-        Makes sure the answer file at $Path runs Add-CPSWifi.ps1 during setup.
-        Returns 'added', 'present' or 'missing' (no answer file). Throws on
-        any other problem; the file is only written if the result loads.
+        Makes sure the answer file at $Path runs every stick script in
+        $CPSAnswerHooks during setup. Returns 'added', 'present' or 'missing'
+        (no answer file). Throws on any other problem; the file is only
+        written if the result loads.
     #>
     param( [string] $Path )
     if ( -not ( Test-Path -LiteralPath $Path ) ) { return 'missing' }
     $text = [System.IO.File]::ReadAllText( $Path )
-    if ( Test-CPSAnswerWifiHook $text ) { return 'present' }
-    $new = Add-CPSAnswerWifiHook $text
+    if ( @( Get-CPSMissingAnswerHooks $text ).Count -eq 0 ) { return 'present' }
+    $new = Add-CPSAnswerHooks $text
     $check = New-Object System.Xml.XmlDocument
     $check.LoadXml( $new )
     $attr = ( Get-Item -LiteralPath $Path -Force ).Attributes
     if ( $attr -band [System.IO.FileAttributes]::ReadOnly ) { & attrib.exe -R $Path 2>&1 | Out-Null }
     [System.IO.File]::WriteAllText( $Path, $new, ( New-Object System.Text.UTF8Encoding( $false ) ) )
     return 'added'
+}
+
+# The name the settings window (Setup-CPSStick.ps1) has always called.
+function Update-CPSAnswerFileWifi {
+    param( [string] $Path )
+    return ( Update-CPSAnswerFileHooks -Path $Path )
 }

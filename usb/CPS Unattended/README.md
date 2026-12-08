@@ -81,12 +81,13 @@ To change settings, use **`CPS MENU.cmd` option 6**. To look inside, turn on **V
 | `Deploy-CPS.ps1` | The install engine and the picker window. |
 | `Refresh-Installers.ps1` | The downloader. |
 | `CPS-Download.ps1` | Shared download logic (version resolution, evergreen URLs). |
-| `CPS-Tasks.ps1` | Power settings, OBS config, wallpaper, accounts, firewall, AI, default browser. |
+| `CPS-Tasks.ps1` | Power settings, OBS config, wallpaper, accounts, firewall, AI, default apps. |
 | `CPS-Drivers.ps1` | HP drivers via HP Image Assistant, with a Windows Update fallback. |
 | `Check-CPSDrivers.ps1` | Checks and updates an already set up HP laptop's drivers (option D). |
 | `Handback-CPS.ps1` | The clean-up logic for hire laptops going back (option 2). |
 | `Reset-CPSLaptop.ps1` | Resets a CPS laptop for the next job (option R). |
-| `CPS-DefaultApps.xml` | Makes Chrome the default browser and PDF viewer. Read the comment inside before changing it. |
+| `CPS-DefaultApps.xml` | The default apps: Chrome for the web and PDFs, Photos for pictures, VLC for video and audio. It replaces Windows' own list, so anything not in it has no default. Read the comment inside before changing it. |
+| `Install-CPSEarlyApps.ps1` | Run by the answer file during Windows Setup: installs VLC (newest from VideoLAN with internet, else the stick's copy) before any account exists, so it is the default for both accounts. Log: `C:\CPS\Logs\CPS-SetupApps.log`. |
 | `Test-CPSUSB.ps1`, `Test-CPSNetwork.ps1` | The two checkers behind menu options 4 and 5. |
 | `New-CPSStick.ps1` | Makes a new stick from this one (option 9, or `Make a CPS stick.cmd` at the root of the stick). |
 | `Run-*.cmd` | Old direct entry points. Superseded by the menu; kept so nothing referencing them breaks. |
@@ -324,6 +325,10 @@ On a fresh build with internet, both run and you get the same result — it's ju
 
 If you'd rather not have the duplication on fresh builds, untick "CPS wallpaper and lock screen" in the picker. Just don't do that on an offline build.
 
+### VLC
+
+The default player for video and audio. Like Chrome it has to be installed **before** the CPS and Client accounts first sign in, or Windows will not make it their default, so on a fresh build it is installed during Windows Setup by `System\Install-CPSEarlyApps.ps1` (the menu adds the call to the stick's answer file by itself; no need to regenerate it). With internet that downloads the newest build from VideoLAN and checks it against VideoLAN's SHA-256; without, it installs the stick's copy from option 3. The build then finds it installed and skips it. Sub-hires install it with the other software, before the CPS and Client accounts are made. VLC's first-run privacy question and update pop-ups are turned off. The MSI is used, not the .exe, because `CPS-DefaultApps.xml` names the MSI's file types (`VLC.mp4.Document`).
+
 ### Chrome
 
 Deliberately downloaded directly from Google rather than through winget. The winget Chrome package hash goes stale every time Google ships a build, and the install then fails outright — a well-known and long-standing issue.
@@ -335,7 +340,7 @@ Each stick carries its own list of Wi-Fi networks, set in **`CPS MENU.cmd` optio
 - The first system setting, **Wi-Fi networks from this stick**, saves every ticked network on the laptop for all users, set to connect automatically, and joins the first one in range so the HP drivers step after it has internet. It runs on builds, sub-hires and resets (option R).
 - **Clean a laptop (option 2) removes them again**: the networks the build wrote down in `C:\CPS\wifi-networks.txt`, every network on the stick doing the clean-up, and the old `CPS Wi-Fi Network`.
 - The passwords are kept in plain text in `System\CPS-Local.ps1` on the stick (laptops need the real password), never on GitHub. **Copies of the stick get the list too**, so take a home network off (or untick it) before a stick is copied for staff.
-- **Windows Setup joins them too**, before its "connect you to a network" screen. Choosing **Save** in option 6 adds a call to `System\Add-CPSWifi.ps1` to the stick's `autounattend.xml` (once; the passwords stay in `CPS-Local.ps1`). Option 4 warns if a stick's answer file does not have it yet. Setup's log is `C:\CPS\Logs\CPS-SetupWifi.log`.
+- **Windows Setup joins them too**, before its "connect you to a network" screen. Choosing **Save** in option 6 adds a call to `System\Add-CPSWifi.ps1` to the stick's `autounattend.xml` (once; the passwords stay in `CPS-Local.ps1`). Option 4 warns if a stick's answer file does not have it yet. Setup's log is `C:\CPS\Logs\CPS-SetupWifi.log`. The menu adds a second call the same way, to `System\Install-CPSEarlyApps.ps1`, which installs VLC during Setup (see VLC below).
 - The answer file's own `CPS Wi-Fi Network` still works as before. If the same name is on the stick's list it simply replaces it.
 - Security: **WPA2 / WPA3** suits almost every network, including mixed WPA2/WPA3 routers. Pick **WPA3 only** for a WPA3-only network, or **Open** for one with no password.
 
@@ -413,7 +418,8 @@ Each app's installer writes into its own file in the folder next to the log, `C:
 | R1 or Dante see no devices | Firewall. Make sure the "AV network firewall rules" box was ticked. |
 | The folder looks empty apart from the menu | That is correct - the scripts are in a hidden `System\` folder. |
 | Menu says the System folder is missing | It was copied with hidden items turned off. Turn them on and copy again. |
-| Chrome is not the default browser on the CPS account (Chrome asks to be made the default) | The build log's "Make Chrome the default browser" line says why, and copies what Windows Setup's system script reported (`C:\Windows\Setup\Scripts\CPS-System.log`). Usually Setup could not find the stick or install Chrome, or the answer file's System script is an old one. Windows cannot be made to change it by script for an account that has already signed in, so fix the cause and rebuild, or choose Chrome once in Settings > Apps > Default apps. |
+| Pictures, video or music open in the wrong app, or "no app associated" (JPEGs on RJC, Dec 2026) | `CPS-DefaultApps.xml` replaces Windows' own list of defaults, so a file type it leaves out gets no default for new accounts. It now names Photos for pictures and VLC for video and audio, and the build's "Default apps" line warns if the CPS account did not get them. A laptop built before the fix keeps its accounts' defaults: pick Photos once (right-click a JPEG > Open with > Choose another app > Always), or rebuild. |
+| Chrome is not the default browser on the CPS account (Chrome asks to be made the default) | The build log's "Default apps (Chrome, Photos, VLC)" line says why, and copies what Windows Setup's system script reported (`C:\Windows\Setup\Scripts\CPS-System.log`). Usually Setup could not find the stick or install Chrome, or the answer file's System script is an old one. Windows cannot be made to change it by script for an account that has already signed in, so fix the cause and rebuild, or choose Chrome once in Settings > Apps > Default apps. |
 
 **Useful command-line options:**
 

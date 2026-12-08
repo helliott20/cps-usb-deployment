@@ -1013,15 +1013,16 @@ if ( $answerPending ) {
     Write-CPSAnswerFile -SystemDir $newSystem -Destination $newAnswer
 }
 
-# Whichever way the answer file arrived, have Windows Setup join the stick's
-# own Wi-Fi networks too (see Add-CPSAnswerWifiHook in CPS-AnswerFile.ps1).
+# Whichever way the answer file arrived, have Windows Setup run the stick's
+# own setup scripts too: its Wi-Fi networks, and the apps that must be there
+# before the first sign-in (see $CPSAnswerHooks in CPS-AnswerFile.ps1).
 if ( ( Test-Path -LiteralPath $newAnswer ) -and ( Get-Command 'Update-CPSAnswerFileWifi' -ErrorAction 'SilentlyContinue' ) ) {
     try {
         if ( ( Update-CPSAnswerFileWifi -Path $newAnswer ) -eq 'added' ) {
-            Write-Say 'Answer file: Windows Setup will now join this stick''s Wi-Fi networks.' 'Green'
+            Write-Say 'Answer file: Windows Setup will now join this stick''s Wi-Fi networks and install VLC before the first sign-in.' 'Green'
         }
     } catch {
-        Write-Say "Could not add the stick's Wi-Fi networks to the answer file: $( $_.Exception.Message )" 'Yellow'
+        Write-Say "Could not add the stick's setup scripts (Wi-Fi, VLC) to the answer file: $( $_.Exception.Message )" 'Yellow'
         Write-Say 'Open option 6 on the new stick and choose Save to try again.' 'DarkGray'
     }
 }

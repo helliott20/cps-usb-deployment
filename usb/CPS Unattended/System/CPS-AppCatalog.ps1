@@ -24,6 +24,11 @@
     Source      How Refresh-Installers.ps1 obtains it. See source types below.
     Install     How Deploy-CPS.ps1 installs it. See install types below.
     Detect      Scriptblock returning $true if the app is already installed.
+    PostInstall Optional scriptblock run once Detect confirms the install.
+    EarlyInstall $true = also installed during Windows Setup, before any
+                account exists, by System\Install-CPSEarlyApps.ps1. For apps
+                named in CPS-DefaultApps.xml: Windows applies those defaults
+                only to accounts whose first sign-in comes AFTER the install.
     Notes       Free text shown in the GUI tooltip and the deployment report.
     PostInstall Optional scriptblock run once the app is detected. If it
                 throws, the app's line turns into a warning with the message.
@@ -44,6 +49,9 @@
                  refresh and online build, not only when the copy is old -
                  for a release rebuilt in place under the same tag)
     AdobeReader  Adobe's version API, then builds the ardownload3 URL.
+    VideoLAN     Newest VLC from download.videolan.org's "last" folder, with
+                 its SHA-256. Fields: Platform (win64), Extension (msi),
+                 AlwaysCheck
     DbAudio      d&b audiotechnik swupdate server, with version probing.
                  Fields: Product, Major, Minor, Patch (known-good starting point)
     Manual       Cannot be automated (login wall). You download it once by hand
@@ -418,6 +426,43 @@ function Get-CPSAppCatalog {
         Notes    = 'Converts PDF slides into a PowerPoint file. A single program with no installer, so it is copied to C:\Program Files\PDF to PowerPoint with a Start menu entry for every account. Downloaded from its GitHub releases, checked for a new build every time there is internet. Takes a few seconds to open, because it unpacks itself each time it starts.'
     }
 
+    $apps += @{
+        Key      = 'VLC'
+        Name     = 'VLC media player'
+        Category = 'Core'
+        Default  = $true
+        SubHire  = $true
+        # The default player for video and audio files (CPS-DefaultApps.xml).
+        #
+        # THE MSI, NOT THE .EXE. Both are official, but they register
+        # different ProgIds for the same file type: the .exe uses "VLC.mp4",
+        # the MSI "VLC.mp4.Document". CPS-DefaultApps.xml names the MSI's, so
+        # changing to the .exe means changing every VLC line in that file too,
+        # or Windows silently ignores them. The MSI installs its file
+        # associations by default (feature FILEASSOCIATION).
+        #
+        # EarlyInstall: Windows applies CPS-DefaultApps.xml to an account at
+        # its first sign-in, and only for apps already installed then. So on
+        # a fresh build VLC is installed during Windows Setup, before the CPS
+        # and Client accounts exist, by System\Install-CPSEarlyApps.ps1 (called
+        # from the answer file). This entry then finds it installed and skips.
+        #
+        # VideoLAN have no evergreen link; their "last" folder always holds
+        # just the newest build, with a .sha256 next to it, so AlwaysCheck
+        # costs two tiny requests and only downloads when there is a new one.
+        File        = 'vlc-win64.msi'
+        FilePattern = 'vlc*win64*.msi'
+        Source   = @{ Type = 'VideoLAN'; Platform = 'win64'; Extension = 'msi'; AlwaysCheck = $true }
+        Install  = @{ Type = 'msi'; Args = '/qn /norestart' }
+        EarlyInstall = $true
+        Detect   = {
+            Test-CPSAppInstalled -DisplayNameLike @( 'VLC media player*' ) `
+                -Paths @( "$env:ProgramFiles\VideoLAN\VLC\vlc.exe" )
+        }
+        PostInstall = { Set-CPSVlcFirstRun }
+        Notes    = 'Plays almost any video or audio file, and is set as the default for them. Installed during Windows Setup on a fresh build so the defaults reach both accounts. Its first-run privacy question and update pop-ups are turned off (a standard user cannot install updates anyway). Downloaded from VideoLAN, checked for a new build every time there is internet.'
+    }
+
     # -----------------------------------------------------------------------
     # AV  - show-critical production software
     # -----------------------------------------------------------------------
@@ -774,10 +819,10 @@ function Get-CPSTweakCatalog {
     # and Client accounts are created, or those two accounts miss out.
     $tweaks += @{
         Key     = 'DefaultBrowser'
-        Name    = 'Make Chrome the default browser'
+        Name    = 'Default apps (Chrome, Photos, VLC)'
         Default = $true
         SubHire = $true
-        Notes   = 'Sets Chrome as the default browser and PDF viewer for accounts that have not logged on yet, including the CPS and Client accounts created below. Windows does not allow the default browser to be changed by script for an account that is already signed in - a kernel driver blocks it - so the account you run this from keeps its current default and has to be changed by hand if you care. On a fresh CPS build this is already handled during Windows Setup.'
+        Notes   = 'Sets Chrome as the default browser and PDF viewer, Photos for pictures and VLC for video and audio (CPS-DefaultApps.xml), for accounts that have not logged on yet, including the CPS and Client accounts created below. Windows does not allow the default browser to be changed by script for an account that is already signed in - a kernel driver blocks it - so the account you run this from keeps its current default and has to be changed by hand if you care. On a fresh CPS build this is already handled during Windows Setup.'
         Action  = { Set-CPSDefaultBrowser }
     }
 
