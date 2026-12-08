@@ -2,7 +2,7 @@
 <!--
   CPS = DEFAULT APP ASSOCIATIONS
 
-  Makes Google Chrome the default browser.
+  Makes Google Chrome the default browser and PDF viewer.
 
   (Note for anyone editing this file: XML comments may not contain two
   hyphens in a row, so the usual dashed divider lines are spelled with
@@ -44,9 +44,16 @@
       dism /online /export-defaultappassociations:C:\current.xml
   and copy the entries you want out of it.
 
-  .pdf is deliberately NOT set to Chrome. Acrobat Reader is in the app
-  catalogue and is the better tool for the show paperwork these laptops
-  actually open. Add an entry here if you ever want Chrome to own PDFs.
+  .pdf opens in Chrome too (chosen Dec 2026). Chrome registers PDFs
+  under their own ProgId, "ChromePDF", not "ChromeHTML". It is installed
+  before any account exists, so it is the only PDF viewer Windows will
+  reliably apply to both CPS and Client. Acrobat Reader is installed later,
+  after the CPS account has already signed in, so an Acrobat entry here
+  would only ever reach the Client account.
+
+  A fresh build checks the result for the CPS account and warns, with the
+  reason, if Windows did not apply this file (Test-CPSDefaultBrowser in
+  CPS-Tasks.ps1).
 -->
 <DefaultAssociations>
 
@@ -54,5 +61,6 @@
   <Association Identifier="https"  ProgId="ChromeHTML" ApplicationName="Google Chrome" />
   <Association Identifier=".htm"   ProgId="ChromeHTML" ApplicationName="Google Chrome" />
   <Association Identifier=".html"  ProgId="ChromeHTML" ApplicationName="Google Chrome" />
+  <Association Identifier=".pdf"   ProgId="ChromePDF"  ApplicationName="Google Chrome" />
 
 </DefaultAssociations>

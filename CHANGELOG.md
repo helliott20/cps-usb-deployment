@@ -10,6 +10,14 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 ### Added
 - **Taskbar on the main display only.** "Show my taskbar on all displays" is now off by default, so no taskbar sits across the bottom of the projector or LED wall. New settings task `TaskbarMainDisplay` (on for builds and sub-hires) sets it for the account running the build, the CPS and Client accounts (loading their settings if they are not signed in), and the Default profile, so accounts created later start with it too. Reset (menu option R) puts it back for both accounts, and handback removes it so the owner gets Windows' default. It is a setting, not a lock: staff can turn it back on in Settings.
 
+### Changed
+- **PDFs open in Chrome.** `CPS-DefaultApps.xml` now sets `.pdf` to Chrome (`ChromePDF`) as well as web links and `.htm`/`.html`, the same way and at the same time as the default browser. PDFs used to open in Edge, because nothing set them.
+
+### Fixed
+- **A build no longer leaves Edge as the default browser without saying so.** The "Make Chrome the default browser" step now checks what Windows actually uses for web links and PDFs on the account running the build. If it is not Chrome, the step shows a warning with the reason (Chrome not installed, installed only after the account's first sign-in, or changed afterwards) and copies what Windows Setup's system script reported into the build log. Before, the only sign was Chrome asking to be made the default.
+- **Chrome kept asking to be made the default browser** even though Windows already had it as the default (links, http, https and .html all went to Chrome). That prompt is Chrome's own, separate from Windows' setting. The "Make Chrome the default browser" step now sets Google's machine policy `DefaultBrowserSettingEnabled = 0`, so Chrome never asks. Handback removes it again.
+- **Setup's log said the default browser was NOT set when it was.** The answer file's System script, the build's default browser step and handback read Chrome's and DISM's exit codes after the process had gone, got nothing back, and logged "DISM returned  - default browser NOT changed". They now keep hold of the process so the real exit code is logged. The System script fix reaches a stick when its answer file is regenerated.
+
 ## [1.4.2] - 2026-12-08
 
 ### Changed
