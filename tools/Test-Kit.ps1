@@ -328,8 +328,8 @@ try {
     $fromWifi = Add-CPSAnswerHooks $hooked
     $longest = ( $CPSAnswerHooks | ForEach-Object { ( Get-CPSAnswerHookCommand -Script $_.Script ).Length } | Measure-Object -Maximum ).Maximum
     if ( $paths.Count -eq 4 -and $paths[2] -like '*Add-CPSWifi.ps1*' -and $paths[3] -like '*Install-CPSEarlyApps.ps1*' -and
-         ( Add-CPSAnswerHooks $both ) -ceq $both -and ( Get-CPSMissingAnswerHooks $both ).Count -eq 0 -and
-         ( Get-CPSMissingAnswerHooks $hooked ).Count -eq 1 -and $fromWifi.Contains( 'Install-CPSEarlyApps.ps1' ) -and
+         ( Add-CPSAnswerHooks $both ) -ceq $both -and @( Get-CPSMissingAnswerHooks $both ).Count -eq 0 -and
+         @( Get-CPSMissingAnswerHooks $hooked ).Count -eq 1 -and $fromWifi.Contains( 'Install-CPSEarlyApps.ps1' ) -and
          $longest -le 259 ) {
         Pass 'answer file gets the Wi-Fi and early-apps calls once each, in order'
     } else {

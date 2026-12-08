@@ -375,7 +375,7 @@ function Update-CPSAnswerFileHooks {
     param( [string] $Path )
     if ( -not ( Test-Path -LiteralPath $Path ) ) { return 'missing' }
     $text = [System.IO.File]::ReadAllText( $Path )
-    if ( ( Get-CPSMissingAnswerHooks $text ).Count -eq 0 ) { return 'present' }
+    if ( @( Get-CPSMissingAnswerHooks $text ).Count -eq 0 ) { return 'present' }
     $new = Add-CPSAnswerHooks $text
     $check = New-Object System.Xml.XmlDocument
     $check.LoadXml( $new )
