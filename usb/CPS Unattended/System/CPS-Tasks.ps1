@@ -2016,13 +2016,128 @@ function Set-CPSDefaultBrowser {
         }
 
         if ( $proc.ExitCode -eq 0 ) {
-            Write-CPSLog 'Chrome set as default browser for accounts that have not logged on yet' -Level 'OK'
-            Write-CPSLog 'The account you are running this from keeps its current default - Windows does not allow that to be changed by script' -Level 'INFO'
+            Write-CPSLog 'Chrome set as default browser (and PDF viewer) for accounts that have not logged on yet' -Level 'OK'
         } else {
             Write-CPSLog "DISM returned $( $proc.ExitCode ) - default browser not changed" -Level 'WARN'
         }
     } catch {
         Write-CPSLog "Could not import default app associations - $( $_.Exception.Message )" -Level 'WARN'
+    }
+
+    Test-CPSDefaultBrowser
+}
+
+
+function Get-CPSDefaultProgId {
+    <#
+        The ProgId Windows actually uses for one protocol (http, https) or file
+        type (.pdf) for the CURRENT user. Read-only.
+
+        Newer Windows 11 builds keep the choice in a UserChoiceLatest key next
+        to the older UserChoice one; when both exist, UserChoiceLatest is the
+        one in force.
+    #>
+    param( [Parameter(Mandatory)] [string] $Identifier )
+
+    $base = if ( $Identifier.StartsWith( '.' ) ) {
+        "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\$Identifier"
+    } else {
+        "HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\$Identifier"
+    }
+
+    foreach ( $key in @( 'UserChoiceLatest', 'UserChoice' ) ) {
+        try {
+            $id = ( Get-ItemProperty -LiteralPath ( Join-Path $base $key ) -Name 'ProgId' -ErrorAction 'Stop' ).ProgId
+            if ( $id ) { return $id }
+        } catch { }
+    }
+    return $null
+}
+
+
+function Test-CPSDefaultBrowser {
+    <#
+        Checks, for the account running the build, whether Windows really made
+        Chrome the default, and if not, says WHY - so a build never quietly
+        leaves Edge in charge again (Chrome's own "make me the default" prompt
+        was the only sign of it before).
+
+        Windows applies the associations file once, as the account's profile
+        is created, and only for apps already installed at that moment. So for
+        this account the answer is decided by three times:
+
+          - when this account's profile was created (its first sign-in)
+          - when Chrome was installed
+          - when the associations file was imported
+
+        A profile that existed before either of the other two can never pick
+        it up (that is a sub-hire's own account, which is expected and only
+        logged). One created after both should show ChromeHTML; if it does not,
+        something else changed it and that is worth a warning.
+
+        On a fresh build the CPS account signs in after Windows Setup, so
+        Setup's system script (C:\Windows\Setup\Scripts\CPS-System.log) must
+        have installed Chrome and imported the file. Its Chrome and DISM lines
+        are copied into the log when the check fails.
+    #>
+
+    $want = @{ 'http' = 'ChromeHTML'; 'https' = 'ChromeHTML'; '.pdf' = 'ChromePDF' }
+    $have = @{}
+    foreach ( $id in $want.Keys ) { $have[$id] = Get-CPSDefaultProgId -Identifier $id }
+
+    $summary = ( @( 'http', 'https', '.pdf' ) | ForEach-Object {
+        '{0} = {1}' -f $_, $( if ( $have[$_] ) { $have[$_] } else { '(Windows default)' } )
+    } ) -join ', '
+
+    $wrong = @( $want.Keys | Where-Object { $have[$_] -ne $want[$_] } )
+    if ( $wrong.Count -eq 0 ) {
+        Write-CPSLog "Chrome is the default browser and PDF viewer for $env:USERNAME ($summary)" -Level 'OK'
+        return
+    }
+
+    # When did this account, Chrome and the associations file arrive?
+    $profileMade = $null
+    try { $profileMade = ( Get-Item -LiteralPath $env:USERPROFILE -Force -ErrorAction 'Stop' ).CreationTime } catch { }
+
+    $chromeMade = $null
+    foreach ( $exe in @( "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+                         "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe" ) ) {
+        if ( Test-Path -LiteralPath $exe ) {
+            try { $chromeMade = ( Get-Item -LiteralPath ( Split-Path $exe ) -ErrorAction 'Stop' ).CreationTime } catch { }
+            break
+        }
+    }
+
+    $setupLog = Join-Path $env:SystemRoot 'Setup\Scripts\CPS-System.log'
+
+    $why = if ( -not $chromeMade ) {
+        'Chrome is not installed.'
+    } elseif ( $profileMade -and $profileMade -lt $chromeMade ) {
+        "this account first signed in at $( $profileMade.ToString( 'HH:mm' ) ), before Chrome was installed at $( $chromeMade.ToString( 'HH:mm' ) ). Windows only applies the defaults at an account's first sign-in, and only for apps already there."
+    } else {
+        'Chrome was there before this account first signed in, so Windows should have applied it. Something changed the default afterwards, or the associations file was not imported in time.'
+    }
+
+    # $Mode is Deploy-CPS.ps1's own parameter (Build or SubHire).
+    if ( ( Get-Variable -Name 'Mode' -ValueOnly -ErrorAction 'SilentlyContinue' ) -eq 'SubHire' ) {
+        # Expected: the hire company's own account was signed in long before.
+        Write-CPSLog "This account ($env:USERNAME) keeps its own defaults ($summary) - Windows does not allow that to be changed by script. New accounts get Chrome." -Level 'INFO'
+        return
+    }
+
+    Write-CPSLog "Chrome is NOT the default for $env:USERNAME ($summary): $why" -Level 'WARN'
+
+    if ( Test-Path -LiteralPath $setupLog ) {
+        $lines = @( Get-Content -LiteralPath $setupLog -ErrorAction 'SilentlyContinue' |
+                    Where-Object { $_ -match 'Chrome|DISM|DefaultApps|associations' } )
+        if ( $lines.Count -gt 0 ) {
+            Write-CPSLog "What Windows Setup's system script reported ($setupLog):" -Level 'INFO'
+            foreach ( $l in $lines ) { Write-CPSLog "    $( $l.Trim() )" -Level 'INFO' }
+        } else {
+            Write-CPSLog "$setupLog has no Chrome or DISM lines - the answer file's System script is probably an old one without the Chrome step" -Level 'WARN'
+        }
+    } else {
+        Write-CPSLog "$setupLog does not exist - the answer file did not run the CPS System script during Windows Setup" -Level 'WARN'
     }
 }
 

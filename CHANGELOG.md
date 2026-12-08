@@ -7,6 +7,12 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+### Changed
+- **PDFs open in Chrome.** `CPS-DefaultApps.xml` now sets `.pdf` to Chrome (`ChromePDF`) as well as web links and `.htm`/`.html`, the same way and at the same time as the default browser. PDFs used to open in Edge, because nothing set them.
+
+### Fixed
+- **A build no longer leaves Edge as the default browser without saying so.** The "Make Chrome the default browser" step now checks what Windows actually uses for web links and PDFs on the account running the build. If it is not Chrome, the step shows a warning with the reason (Chrome not installed, installed only after the account's first sign-in, or changed afterwards) and copies what Windows Setup's system script reported into the build log. Before, the only sign was Chrome asking to be made the default.
+
 ## [1.4.2] - 2026-12-08
 
 ### Changed

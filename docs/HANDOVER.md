@@ -80,6 +80,9 @@ The only supported route is an OEM associations XML (`System\CPS-DefaultApps.xml
 - **Fresh build:** the system script installs Chrome during the *specialize* pass, before either profile exists, then imports the XML. Both CPS and Client get Chrome. This is why Chrome is installed there and not with the other software.
 - **Sub-hire:** no answer file runs, so the `DefaultBrowser` tweak does the import instead. It is ordered **before** the `Accounts` tweak so the CPS and Client accounts it creates pick it up. The hire company's own account, already signed in, cannot be changed.
 - **Handback** removes the associations again, so returned laptops stop pushing Chrome at new accounts.
+- **PDFs open in Chrome** (Dec 2026, Harry's choice). Chrome's PDF ProgId is `ChromePDF`, not `ChromeHTML`. Acrobat was ruled out because it installs after the CPS account's first sign-in, so Windows would only ever apply it to Client.
+- **The build checks the result** (`Test-CPSDefaultBrowser`). It reads the CPS account's real `http`/`https`/`.pdf` choice (`UserChoiceLatest`, then `UserChoice`) and warns with the reason if it is not Chrome, comparing when the profile, Chrome and the file arrived and copying Setup's `CPS-System.log` lines. Before this, Chrome's own "make me the default" prompt was the only sign of a failure.
+- **Ruled out:** the "Set a default associations configuration file" policy re-applies at every sign-in but only on domain- or Entra-joined PCs; CPS laptops are workgroup machines. Registry/SetUserFTA hacks are blocked by UCPD.
 
 ### Done on 10 August
 
