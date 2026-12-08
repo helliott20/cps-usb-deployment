@@ -26,8 +26,9 @@
 
     Stages
     ------
-      hp-before / hp-after
-               either side of the HP drivers step in the build (automatic)
+      hp-before / hp-after / hp-audio
+               either side of HP Image Assistant, and after HP's audio
+               SoftPaq, in the build (automatic)
       logon    each logon, from the "CPS - sound diagnostics" task (automatic,
                first five only)
       check    C:\CPS\Sound-Check.cmd: takes "before", asks you to open the
@@ -42,7 +43,7 @@
 
 [CmdletBinding()]
 param(
-    [ValidateSet( 'hp-before', 'hp-after', 'logon', 'check' )]
+    [ValidateSet( 'hp-before', 'hp-after', 'hp-audio', 'logon', 'check' )]
     [string] $Stage = 'check'
 )
 
@@ -167,6 +168,8 @@ function Save-Snapshot {
     # 1. Endpoint registry
     & reg.exe export 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\MMDevices\Audio' ( Join-Path $dir 'mmdevices.reg' ) /y 2>&1 | Out-Null
     & reg.exe export 'HKCU\Software\Microsoft\Multimedia\Audio' ( Join-Path $dir 'hkcu-multimedia-audio.reg' ) /y 2>&1 | Out-Null
+    & reg.exe export 'HKLM\SOFTWARE\Realtek' ( Join-Path $dir 'realtek.reg' ) /y 2>&1 | Out-Null
+    & reg.exe export 'HKLM\SOFTWARE\Fortemedia' ( Join-Path $dir 'fortemedia.reg' ) /y 2>&1 | Out-Null
 
     # 2. Endpoints and defaults
     try {
@@ -245,7 +248,7 @@ function Save-Snapshot {
 function Compare-Snapshots {
     param( [string] $Before, [string] $After )
     $out = @( "What changed between $( Split-Path -Leaf $Before ) and $( Split-Path -Leaf $After )", '' )
-    foreach ( $f in @( 'mmdevices.reg', 'hkcu-multimedia-audio.reg', 'endpoints.txt', 'devices.txt', 'services.txt', 'reboot.txt' ) ) {
+    foreach ( $f in @( 'mmdevices.reg', 'hkcu-multimedia-audio.reg', 'realtek.reg', 'fortemedia.reg', 'endpoints.txt', 'devices.txt', 'services.txt', 'reboot.txt' ) ) {
         $a = Join-Path $Before $f; $b = Join-Path $After $f
         if ( -not ( ( Test-Path $a ) -and ( Test-Path $b ) ) ) { continue }
         $diff = @( Compare-Object ( Get-Content -LiteralPath $a ) ( Get-Content -LiteralPath $b ) )
