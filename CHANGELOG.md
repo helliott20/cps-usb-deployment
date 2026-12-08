@@ -7,6 +7,8 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-08
+
 ### Changed
 - **HP sound bug: evidence instead of a workaround.** The "wake sound" logon task is gone. To find the real cause of the ProBook sound that only starts after opening the Sound panel, the HP drivers step now takes read-only snapshots of the sound setup (endpoint registry, default device, devices and drivers, services, pending restart, events) before and after HP's drivers go on, and at the first five logons. `C:\CPS\Sound-Check.cmd`, run while the laptop is silent, takes a snapshot, asks you to open the Sound panel, takes another, shows what changed and zips it all to `C:\CPS\Logs\SoundDiag_<date>.zip`.
 
