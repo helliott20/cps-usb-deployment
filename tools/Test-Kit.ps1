@@ -317,6 +317,28 @@ try {
         Fail 'answer file with no specialize pass did not get the stick Wi-Fi call'
     }
 
+    # Every stick script (Wi-Fi, then the apps needed before the first
+    # sign-in) is added once, in order, and an answer file that already has
+    # the Wi-Fi call only gets the missing one.
+    $both = Add-CPSAnswerHooks $spec
+    $bx2 = New-Object System.Xml.XmlDocument; $bx2.LoadXml( $both )
+    $nsU = New-Object System.Xml.XmlNamespaceManager( $bx2.NameTable )
+    $nsU.AddNamespace( 'u', 'urn:schemas-microsoft-com:unattend' )
+    $paths = @( $bx2.SelectNodes( "//u:settings[@pass='specialize']//u:RunSynchronousCommand/u:Path", $nsU ) | ForEach-Object { $_.InnerText } )
+    $fromWifi = Add-CPSAnswerHooks $hooked
+    $longest = ( $CPSAnswerHooks | ForEach-Object { ( Get-CPSAnswerHookCommand -Script $_.Script ).Length } | Measure-Object -Maximum ).Maximum
+    if ( $paths.Count -eq 4 -and $paths[2] -like '*Add-CPSWifi.ps1*' -and $paths[3] -like '*Install-CPSEarlyApps.ps1*' -and
+         ( Add-CPSAnswerHooks $both ) -ceq $both -and ( Get-CPSMissingAnswerHooks $both ).Count -eq 0 -and
+         ( Get-CPSMissingAnswerHooks $hooked ).Count -eq 1 -and $fromWifi.Contains( 'Install-CPSEarlyApps.ps1' ) -and
+         $longest -le 259 ) {
+        Pass 'answer file gets the Wi-Fi and early-apps calls once each, in order'
+    } else {
+        Fail "adding the stick's setup scripts to the answer file went wrong ($( $paths.Count ) commands)"
+    }
+    foreach ( $h in $CPSAnswerHooks ) {
+        if ( -not ( Test-Path -LiteralPath ( Join-Path $kit "System\$( $h.Script )" ) ) ) { Fail "the answer file is set to call System\$( $h.Script ), which is not in the kit" }
+    }
+
     # The real template in the kit, once there is one.
     $kitTemplate = Join-Path $kit 'System\autounattend.template.xml'
     if ( Test-Path -LiteralPath $kitTemplate ) {
@@ -466,6 +488,31 @@ try {
          $pdf[0].File -like $pdf[0].FilePattern ) {
         Pass 'PDF to PowerPoint comes from its GitHub release and is checked every time'
     } else { Fail 'PDF to PowerPoint is not set to download from helliott20/pdf2pptx with AlwaysCheck' }
+
+    # VLC: the MSI (its ProgIds are the ones CPS-DefaultApps.xml names),
+    # installed during Windows Setup, found under the name it is saved as.
+    $vlc = @( Get-CPSAppCatalog | Where-Object { $_.Key -eq 'VLC' } )
+    if ( $vlc.Count -eq 1 -and $vlc[0].Install.Type -eq 'msi' -and $vlc[0].EarlyInstall -and $vlc[0].Source.Type -eq 'VideoLAN' -and
+         $vlc[0].File -like $vlc[0].FilePattern -and 'vlc-3.0.24-win64.msi' -like $vlc[0].FilePattern -and $vlc[0].PostInstall ) {
+        Pass 'VLC is in the catalogue as an MSI installed during Windows Setup'
+    } else { Fail 'VLC is missing from the catalogue, or is not the EarlyInstall MSI from VideoLAN' }
+    foreach ( $app in @( Get-CPSAppCatalog | Where-Object { $_.EarlyInstall } ) ) {
+        if ( $app.Install.Type -notin @( 'msi', 'exe' ) ) { Fail "$( $app.Key ) is EarlyInstall but Install-CPSEarlyApps.ps1 only runs msi and exe installers" }
+    }
+
+    # The default apps file: valid, and naming what the kit relies on. It
+    # REPLACES Windows' own list, so pictures must be in it (RJC, Dec 2026).
+    try {
+        $assoc = [xml] [System.IO.File]::ReadAllText( ( Join-Path $kit 'System\CPS-DefaultApps.xml' ) )
+        $map = @{}
+        foreach ( $n in $assoc.DefaultAssociations.Association ) { $map[ $n.Identifier ] = $n.ProgId }
+        $vlcWrong = @( $map.Keys | Where-Object { $map[$_] -like 'VLC*' -and $map[$_] -ne ( 'VLC{0}.Document' -f $_ ) } )
+        if ( $map['http'] -eq 'ChromeHTML' -and $map['.pdf'] -eq 'ChromePDF' -and
+             $map['.jpg'] -eq 'AppX43hnxtbyyps62jhe9sqpdzxn1790zetc' -and $map['.png'] -eq $map['.jpg'] -and
+             $map['.mp4'] -eq 'VLC.mp4.Document' -and $map['.mp3'] -eq 'VLC.mp3.Document' -and $vlcWrong.Count -eq 0 ) {
+            Pass 'CPS-DefaultApps.xml sets Chrome, Photos for pictures and VLC (MSI ProgIds) for video and audio'
+        } else { Fail "CPS-DefaultApps.xml is missing a default the kit relies on, or has a VLC ProgId that is not VLC.<ext>.Document ($( $vlcWrong -join ', ' ))" }
+    } catch { Fail "CPS-DefaultApps.xml does not load: $( $_.Exception.Message )" }
 
     $box = Join-Path ( [System.IO.Path]::GetTempPath() ) ( 'CPSPortTest_' + [guid]::NewGuid().ToString( 'N' ) )
     $stick = Join-Path $box 'stick'

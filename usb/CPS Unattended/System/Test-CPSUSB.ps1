@@ -136,12 +136,20 @@ if ( -not $hasAuto ) {
             $warnings += 'The System script is missing from the answer file. Power settings will still be applied by the deploy script, but not until first logon.'
         }
 
-        # Does Windows Setup join the stick's own Wi-Fi networks?
-        $hasWifiHook = $xmlText -match 'Add-CPSWifi\.ps1'
-        if ( -not $hasWifiHook -and ( Test-Path -LiteralPath ( Join-Path $here 'Repair-CPSAnswerFile.ps1' ) ) ) {
+        # Does Windows Setup run the stick's own scripts (its Wi-Fi networks,
+        # and the apps needed before the first sign-in)? Add any missing call.
+        $hasWifiHook  = $xmlText -match 'Add-CPSWifi\.ps1'
+        $hasEarlyHook = $xmlText -match 'Install-CPSEarlyApps\.ps1'
+        if ( -not ( $hasWifiHook -and $hasEarlyHook ) -and ( Test-Path -LiteralPath ( Join-Path $here 'Repair-CPSAnswerFile.ps1' ) ) ) {
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ( Join-Path $here 'Repair-CPSAnswerFile.ps1' )
             $xmlText = Get-Content -LiteralPath $autoAtRoot -Raw
-            $hasWifiHook = $xmlText -match 'Add-CPSWifi\.ps1'
+            $hasWifiHook  = $xmlText -match 'Add-CPSWifi\.ps1'
+            $hasEarlyHook = $xmlText -match 'Install-CPSEarlyApps\.ps1'
+        }
+        Show-Check -Label 'Installs VLC during setup (default player)' -Pass $hasEarlyHook -WarnOnly:( -not $hasEarlyHook ) `
+                   -Detail $( if ( $hasEarlyHook ) { '' } else { 'Only at first sign-in' } )
+        if ( -not $hasEarlyHook ) {
+            $warnings += 'Windows Setup will not install VLC before the first sign-in, so VLC will not be the default video and audio player for the CPS account, and the call to fix that could not be added. Is the stick write-protected?'
         }
         Show-Check -Label 'Joins this stick''s Wi-Fi during setup' -Pass $hasWifiHook -WarnOnly:( -not $hasWifiHook ) `
                    -Detail $( if ( $hasWifiHook ) { '' } else { 'Only the answer file''s own network' } )

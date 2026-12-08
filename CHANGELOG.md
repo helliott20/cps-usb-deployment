@@ -7,6 +7,13 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+### Added
+- **VLC is installed and is the default for video and audio.** New catalogue app `VLC` (the official MSI). Option 3 keeps the newest build on the stick from VideoLAN's own server, checked against VideoLAN's SHA-256 (new source type `VideoLAN`). Like Chrome, VLC has to be on the laptop before the CPS and Client accounts first sign in, or Windows will not make it their default, so a fresh build installs it **during Windows Setup** with the new `System\Install-CPSEarlyApps.ps1`: with internet it downloads the newest VLC (checked against the SHA-256), otherwise it installs the stick's copy, and it can never hold Setup up. The menu adds the call to the stick's `autounattend.xml` by itself, next to the Wi-Fi one, so no answer file needs regenerating; option 4 checks it. The build then finds VLC installed and skips it; sub-hires install it with the other software. VLC's first-run privacy question and update pop-ups are turned off for every account. Any app can be installed this early with `EarlyInstall = $true` in `CPS-AppCatalog.ps1`.
+
+### Fixed
+- **JPEGs had no app to open them** (laptop RJC: "no programme associated"). Root cause: `dism /import-defaultappassociations` REPLACES Windows' own default-apps list (`C:\Windows\System32\OEMDefaultAssociations.xml`, which is what gives a new account Photos for pictures) rather than adding to it, and `CPS-DefaultApps.xml` only named Chrome. It now also sets Photos for pictures (.jpg, .jpeg, .png, .gif, .bmp, .tif, .webp, .heic and the rest) and VLC for common video and audio types, and the build's "Default apps" step warns if the CPS account did not get them. Accounts made before the fix keep their defaults: rebuild, or choose Photos once. The settings task is now called "Default apps (Chrome, Photos, VLC)".
+- **Handback left new accounts with no default apps at all.** It removed the associations file, which also took away Windows' own defaults. A sub-hire build now keeps a copy of Windows' list before replacing it, and handback puts that copy back (or removes ours, as before, if there is no copy).
+
 ## [1.5.0] - 2026-12-08
 
 ### Added

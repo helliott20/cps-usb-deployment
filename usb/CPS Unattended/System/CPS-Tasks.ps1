@@ -2019,6 +2019,70 @@ function Set-CPSDefaultHiveSettings {
 
 
 # ---------------------------------------------------------------------------
+# VLC
+# ---------------------------------------------------------------------------
+
+function Set-CPSVlcFirstRun {
+    <#
+        Stops VLC's first-run questions for every account.
+
+        The first time VLC opens it asks a "Privacy and Network Access Policy"
+        question (may it look up album art and check for updates?), and later
+        it offers updates. On a client's screen that is noise, and the Client
+        account is a standard user who could not install an update anyway.
+
+        VLC keeps its settings per account in %APPDATA%\vlc\vlcrc and fills in
+        anything missing with its defaults, so a vlcrc with just these lines is
+        complete:
+
+            qt-privacy-ask=0           do not ask the privacy question
+            qt-updates-notif=0         do not offer updates
+            metadata-network-access=0  the answer to the question: no lookups
+
+        Written into the Default profile, so every account created from now on
+        starts with it (on a fresh build that is CPS and Client, because this
+        runs during Windows Setup), and into any existing profile that has
+        never run VLC. A vlcrc that already exists is left alone: that account
+        has chosen its own settings.
+    #>
+    $lines = @(
+        '# Written by the CPS build: no first-run privacy question, no update pop-ups.'
+        '[qt]'
+        'qt-privacy-ask=0'
+        'qt-updates-notif=0'
+        '[core]'
+        'metadata-network-access=0'
+    )
+
+    $profiles = @()
+    $usersDir = Join-Path $env:SystemDrive 'Users'
+    $default  = Join-Path $usersDir 'Default'
+    if ( Test-Path -LiteralPath $default ) { $profiles += $default }
+    try {
+        $profiles += @( Get-CimInstance -ClassName 'Win32_UserProfile' -ErrorAction 'Stop' |
+                        Where-Object { -not $_.Special -and $_.LocalPath -and ( Test-Path -LiteralPath $_.LocalPath ) } |
+                        ForEach-Object { $_.LocalPath } )
+    } catch { }
+
+    $written = 0
+    foreach ( $p in ( $profiles | Select-Object -Unique ) ) {
+        $dir  = Join-Path $p 'AppData\Roaming\vlc'
+        $file = Join-Path $dir 'vlcrc'
+        if ( Test-Path -LiteralPath $file ) { continue }
+        try {
+            if ( -not ( Test-Path -LiteralPath $dir ) ) { New-Item -Path $dir -ItemType 'Directory' -Force -ErrorAction 'Stop' | Out-Null }
+            # VLC reads vlcrc as UTF-8; no byte order mark, to be safe.
+            [System.IO.File]::WriteAllLines( $file, [string[]] $lines, ( New-Object System.Text.UTF8Encoding( $false ) ) )
+            $written++
+        } catch {
+            Write-CPSLog "  could not write VLC's settings for $p - $( $_.Exception.Message )" -Level 'WARN'
+        }
+    }
+    Write-CPSLog "VLC will not ask its first-run privacy question or offer updates ($written profile(s), including new accounts)" -Level 'OK'
+}
+
+
+# ---------------------------------------------------------------------------
 # SHORTCUTS
 # ---------------------------------------------------------------------------
 
@@ -2143,6 +2207,12 @@ function Set-CPSDefaultBrowser {
         Write-CPSLog 'Chrome is not installed yet - importing the associations anyway, but they will only take effect for accounts created after Chrome is present' -Level 'WARN'
     }
 
+    # The import REPLACES Windows' own list of defaults (Photos for pictures
+    # and so on), it does not add to it. Keep Windows' list the first time,
+    # so handback can put it back for the hire company's new accounts. Only
+    # when it is not ours already (a re-run, or a laptop CPS built).
+    Save-CPSWindowsDefaultApps
+
     try {
         $proc = Start-Process -FilePath 'dism.exe' `
                               -ArgumentList @( '/online', "/import-defaultappassociations:`"$xml`"" ) `
@@ -2156,7 +2226,7 @@ function Set-CPSDefaultBrowser {
         }
 
         if ( $proc.ExitCode -eq 0 ) {
-            Write-CPSLog 'Chrome set as default browser (and PDF viewer) for accounts that have not logged on yet' -Level 'OK'
+            Write-CPSLog 'Default apps set for accounts that have not logged on yet: Chrome for the web and PDFs, Photos for pictures, VLC for video and audio' -Level 'OK'
         } else {
             Write-CPSLog "DISM returned $( $proc.ExitCode ) - default browser not changed" -Level 'WARN'
         }
@@ -2166,6 +2236,80 @@ function Set-CPSDefaultBrowser {
 
     Set-CPSChromeDefaultCheckOff
     Test-CPSDefaultBrowser
+    Test-CPSDefaultViewers
+}
+
+
+$script:CPSWindowsDefaultAppsBackup = Join-Path $env:SystemRoot 'System32\OEMDefaultAssociations.before-CPS.xml'
+
+function Save-CPSWindowsDefaultApps {
+    <#
+        Keeps a copy of Windows' own default-apps list
+        (C:\Windows\System32\OEMDefaultAssociations.xml) before CPS replaces
+        it, so handback can put it back. Does nothing if a copy is already
+        kept, or if the list there is already CPS's (it names ChromeHTML).
+    #>
+    $oem = Join-Path $env:SystemRoot 'System32\OEMDefaultAssociations.xml'
+    try {
+        if ( Test-Path -LiteralPath $script:CPSWindowsDefaultAppsBackup ) { return }
+        if ( -not ( Test-Path -LiteralPath $oem ) ) { return }
+        $text = [System.IO.File]::ReadAllText( $oem )
+        if ( $text -match 'ChromeHTML' ) { return }
+        Copy-Item -LiteralPath $oem -Destination $script:CPSWindowsDefaultAppsBackup -Force -ErrorAction 'Stop'
+        Write-CPSLog "Kept Windows' own default apps list for handback ($script:CPSWindowsDefaultAppsBackup)" -Level 'INFO'
+    } catch {
+        Write-CPSLog "Could not keep a copy of Windows' own default apps list - $( $_.Exception.Message )" -Level 'WARN'
+    }
+}
+
+
+function Test-CPSDefaultViewers {
+    <#
+        Checks, for the account running the build, that pictures open in
+        Photos and video and audio in VLC (CPS-DefaultApps.xml), and says why
+        not if they do not. Same timing rules as Test-CPSDefaultBrowser: the
+        account's profile must be created after VLC was installed.
+
+        JPEGs once had NO app at all on a CPS laptop (RJC, Dec 2026) because
+        the defaults file replaced Windows' own list and only named Chrome.
+        This catches that kind of gap on the build screen.
+    #>
+    $photos = 'AppX43hnxtbyyps62jhe9sqpdzxn1790zetc'
+    $checks = @(
+        @{ Id = '.jpg'; Want = $photos;              Label = 'pictures (.jpg)'; App = 'Photos' }
+        @{ Id = '.png'; Want = $photos;              Label = 'pictures (.png)'; App = 'Photos' }
+        @{ Id = '.mp4'; Want = 'VLC.mp4.Document';   Label = 'video (.mp4)';    App = 'VLC' }
+        @{ Id = '.mp3'; Want = 'VLC.mp3.Document';   Label = 'audio (.mp3)';    App = 'VLC' }
+    )
+    $wrong = @()
+    foreach ( $c in $checks ) {
+        $have = Get-CPSDefaultProgId -Identifier $c.Id
+        if ( $have -ne $c.Want ) { $wrong += ( '{0} open in {1}' -f $c.Label, $( if ( $have ) { $have } else { 'nothing' } ) ) }
+    }
+    if ( $wrong.Count -eq 0 ) {
+        Write-CPSLog "Pictures open in Photos and video and audio in VLC for $env:USERNAME" -Level 'OK'
+        return
+    }
+
+    if ( ( Get-Variable -Name 'Mode' -ValueOnly -ErrorAction 'SilentlyContinue' ) -eq 'SubHire' ) {
+        Write-CPSLog "This account ($env:USERNAME) keeps its own default apps ($( $wrong -join '; ' )). New accounts get Photos and VLC." -Level 'INFO'
+        return
+    }
+
+    $why = ''
+    $vlcExe = Join-Path $env:ProgramFiles 'VideoLAN\VLC\vlc.exe'
+    $profileMade = $null
+    try { $profileMade = ( Get-Item -LiteralPath $env:USERPROFILE -Force -ErrorAction 'Stop' ).CreationTime } catch { }
+    if ( -not ( Test-Path -LiteralPath $vlcExe ) ) {
+        $why = ' VLC is not installed.'
+    } else {
+        $vlcMade = $null
+        try { $vlcMade = ( Get-Item -LiteralPath ( Split-Path $vlcExe ) -ErrorAction 'Stop' ).CreationTime } catch { }
+        if ( $profileMade -and $vlcMade -and $profileMade -lt $vlcMade ) {
+            $why = " VLC was installed at $( $vlcMade.ToString( 'HH:mm' ) ), after this account first signed in at $( $profileMade.ToString( 'HH:mm' ) ); Windows only applies the defaults at an account's first sign-in. Windows Setup should have installed it: see C:\CPS\Logs\CPS-SetupApps.log."
+        }
+    }
+    Write-CPSLog "Default apps are not all as CPS-DefaultApps.xml sets them for $env:USERNAME ($( $wrong -join '; ' )).$why" -Level 'WARN'
 }
 
 

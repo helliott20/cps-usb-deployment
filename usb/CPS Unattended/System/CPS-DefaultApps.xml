@@ -2,7 +2,8 @@
 <!--
   CPS = DEFAULT APP ASSOCIATIONS
 
-  Makes Google Chrome the default browser and PDF viewer.
+  Makes Google Chrome the default browser and PDF viewer, Photos the
+  default for pictures, and VLC the default for video and audio.
 
   (Note for anyone editing this file: XML comments may not contain two
   hyphens in a row, so the usual dashed divider lines are spelled with
@@ -51,6 +52,28 @@
   after the CPS account has already signed in, so an Acrobat entry here
   would only ever reach the Client account.
 
+  THIS FILE REPLACES WINDOWS' OWN LIST. IT DOES NOT ADD TO IT.
+  ==============================================================
+  Windows ships its own C:\Windows\System32\OEMDefaultAssociations.xml,
+  which is where a new account normally gets Photos for pictures and Media
+  Player for video. DISM overwrites that file with this one, so anything not
+  listed here has NO default for a new account. That is how JPEGs ended up
+  with "no app associated" (laptop RJC, Dec 2026): this file used to hold
+  only the browser lines. So every default CPS relies on is spelled out here.
+
+  Pictures open in Photos, Windows' own viewer (AppX43hnxtbyyps62jhe9sqpdzxn1790zetc
+  is the ProgId Windows itself uses for it). Photos is part of Windows, so
+  it is there before any account exists, and the debloat step never
+  removes it (it is on the protected list in Remove-CPSBloat).
+
+  Video and audio open in VLC. VLC must be installed before the accounts'
+  first sign-in for the same reason as Chrome, so it is installed during
+  Windows Setup by System\Install-CPSEarlyApps.ps1, which the answer file
+  runs. The "VLC.xxx.Document" ProgIds are the ones VLC's MSI registers;
+  VLC's .exe installer uses "VLC.xxx" instead, which is why the kit uses
+  the MSI. If VLC is missing at first sign-in Windows drops these lines in
+  silence and the file types fall back to whatever else claims them.
+
   A fresh build checks the result for the CPS account and warns, with the
   reason, if Windows did not apply this file (Test-CPSDefaultBrowser in
   CPS-Tasks.ps1).
@@ -62,5 +85,49 @@
   <Association Identifier=".htm"   ProgId="ChromeHTML" ApplicationName="Google Chrome" />
   <Association Identifier=".html"  ProgId="ChromeHTML" ApplicationName="Google Chrome" />
   <Association Identifier=".pdf"   ProgId="ChromePDF"  ApplicationName="Google Chrome" />
+
+  <!-- Pictures: Photos -->
+  <Association Identifier=".jpg"    ProgId="AppX43hnxtbyyps62jhe9sqpdzxn1790zetc" ApplicationName="Photos" />
+  <Association Identifier=".jpeg"   ProgId="AppX43hnxtbyyps62jhe9sqpdzxn1790zetc" ApplicationName="Photos" />
+  <Association Identifier=".jpe"    ProgId="AppX43hnxtbyyps62jhe9sqpdzxn1790zetc" ApplicationName="Photos" />
+  <Association Identifier=".jfif"   ProgId="AppX43hnxtbyyps62jhe9sqpdzxn1790zetc" ApplicationName="Photos" />
+  <Association Identifier=".png"    ProgId="AppX43hnxtbyyps62jhe9sqpdzxn1790zetc" ApplicationName="Photos" />
+  <Association Identifier=".gif"    ProgId="AppX43hnxtbyyps62jhe9sqpdzxn1790zetc" ApplicationName="Photos" />
+  <Association Identifier=".bmp"    ProgId="AppX43hnxtbyyps62jhe9sqpdzxn1790zetc" ApplicationName="Photos" />
+  <Association Identifier=".tif"    ProgId="AppX43hnxtbyyps62jhe9sqpdzxn1790zetc" ApplicationName="Photos" />
+  <Association Identifier=".tiff"   ProgId="AppX43hnxtbyyps62jhe9sqpdzxn1790zetc" ApplicationName="Photos" />
+  <Association Identifier=".webp"   ProgId="AppX43hnxtbyyps62jhe9sqpdzxn1790zetc" ApplicationName="Photos" />
+  <Association Identifier=".heic"   ProgId="AppX43hnxtbyyps62jhe9sqpdzxn1790zetc" ApplicationName="Photos" />
+
+  <!-- Video: VLC -->
+  <Association Identifier=".mp4"    ProgId="VLC.mp4.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".m4v"    ProgId="VLC.m4v.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".mov"    ProgId="VLC.mov.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".mkv"    ProgId="VLC.mkv.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".avi"    ProgId="VLC.avi.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".wmv"    ProgId="VLC.wmv.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".webm"   ProgId="VLC.webm.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".mpg"    ProgId="VLC.mpg.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".mpeg"   ProgId="VLC.mpeg.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".m2ts"   ProgId="VLC.m2ts.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".mts"    ProgId="VLC.mts.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".ts"     ProgId="VLC.ts.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".flv"    ProgId="VLC.flv.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".3gp"    ProgId="VLC.3gp.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".vob"    ProgId="VLC.vob.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".mxf"    ProgId="VLC.mxf.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".asf"    ProgId="VLC.asf.Document" ApplicationName="VLC media player" />
+
+  <!-- Audio: VLC -->
+  <Association Identifier=".mp3"    ProgId="VLC.mp3.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".wav"    ProgId="VLC.wav.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".m4a"    ProgId="VLC.m4a.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".aac"    ProgId="VLC.aac.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".flac"   ProgId="VLC.flac.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".ogg"    ProgId="VLC.ogg.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".wma"    ProgId="VLC.wma.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".aif"    ProgId="VLC.aif.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".aiff"   ProgId="VLC.aiff.Document" ApplicationName="VLC media player" />
+  <Association Identifier=".mka"    ProgId="VLC.mka.Document" ApplicationName="VLC media player" />
 
 </DefaultAssociations>

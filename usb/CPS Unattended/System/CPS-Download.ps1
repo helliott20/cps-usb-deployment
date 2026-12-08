@@ -489,6 +489,63 @@ function Get-CPSAdobeReaderUrl {
 }
 
 
+function Get-CPSVideoLanLatest {
+    <#
+        The current VLC build for one platform. VideoLAN publish no evergreen
+        link, but their own server keeps a "last" folder holding only the
+        newest release, e.g.
+
+            https://download.videolan.org/pub/videolan/vlc/last/win64/
+                vlc-3.0.24-win64.msi
+                vlc-3.0.24-win64.msi.sha256
+
+        so the folder listing gives the file name, and the .sha256 file next to
+        it gives the checksum. With the checksum the refresh and an online
+        build can tell whether the stick already has exactly this build.
+
+        Returns $null if VideoLAN cannot be reached or the layout has changed.
+    #>
+    [CmdletBinding()]
+    param(
+        [string] $Platform = 'win64',
+        [string] $Extension = 'msi',
+        [int] $TimeoutSec = 30
+    )
+
+    $base = "https://download.videolan.org/pub/videolan/vlc/last/$Platform/"
+    try {
+        $ProgressPreference = 'SilentlyContinue'
+        $page = Invoke-WebRequest -Uri $base -UseBasicParsing -TimeoutSec $TimeoutSec -ErrorAction 'Stop'
+
+        $rx = 'href="(vlc-([0-9][0-9.]*)-{0}\.{1})"' -f [regex]::Escape( $Platform ), [regex]::Escape( $Extension )
+        $m  = [regex]::Matches( $page.Content, $rx )
+        if ( $m.Count -eq 0 ) {
+            Write-Host "     VideoLAN's $Platform folder has no vlc-*-$Platform.$Extension - their layout may have changed" -ForegroundColor 'DarkYellow'
+            return $null
+        }
+        # The folder only holds one release, but pick the highest just in case.
+        $best = $m | Sort-Object { try { [version] $_.Groups[2].Value } catch { [version] '0.0' } } -Descending | Select-Object -First 1
+        $file = $best.Groups[1].Value
+
+        $sha = ''
+        try {
+            $s = Invoke-WebRequest -Uri ( $base + $file + '.sha256' ) -UseBasicParsing -TimeoutSec $TimeoutSec -ErrorAction 'Stop'
+            $text = if ( $s.Content -is [byte[]] ) { [System.Text.Encoding]::ASCII.GetString( $s.Content ) } else { [string] $s.Content }
+            if ( $text -match '([0-9a-fA-F]{64})' ) { $sha = $Matches[1].ToLowerInvariant() }
+        } catch { }
+
+        return @{
+            Version = $best.Groups[2].Value
+            Url     = $base + $file
+            Sha256  = $sha
+        }
+    } catch {
+        Write-Host "     could not ask VideoLAN for the latest VLC - $( $_.Exception.Message )" -ForegroundColor 'DarkYellow'
+        return $null
+    }
+}
+
+
 function Resolve-CPSDownload {
     <#
         .SYNOPSIS
@@ -522,6 +579,10 @@ function Resolve-CPSDownload {
 
         'AdobeReader' {
             return Get-CPSAdobeReaderUrl
+        }
+
+        'VideoLAN' {
+            return Get-CPSVideoLanLatest -Platform $App.Source.Platform -Extension $App.Source.Extension
         }
 
         'DbAudio' {

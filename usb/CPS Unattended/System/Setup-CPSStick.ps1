@@ -43,7 +43,8 @@ $here = Split-Path -Parent $PSCommandPath
 # For Get-CPSWifiNetworks, which tidies the Wi-Fi list the same way a build does.
 . ( Join-Path $here 'CPS-Tasks.ps1' )
 # For Update-CPSAnswerFileWifi: saving makes the stick's answer file add
-# these Wi-Fi networks during Windows Setup.
+# these Wi-Fi networks during Windows Setup (and run the stick's other setup
+# scripts, see $CPSAnswerHooks in CPS-AnswerFile.ps1).
 if ( Test-Path -LiteralPath ( Join-Path $here 'CPS-AnswerFile.ps1' ) ) { . ( Join-Path $here 'CPS-AnswerFile.ps1' ) }
 
 

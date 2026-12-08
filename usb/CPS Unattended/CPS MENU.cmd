@@ -77,15 +77,21 @@ if not exist "%ROOT%System\CPS-Local.ps1" (
   )
 )
 
-REM --- Wi-Fi during Windows Setup ---------------------------------------------
+REM --- The stick's own scripts during Windows Setup ----------------------------
 REM  The answer file has to call System\Add-CPSWifi.ps1 for Windows Setup to
-REM  join this stick's own Wi-Fi networks. An answer file copied in from
-REM  anywhere else does not, so add the call whenever it is missing. findstr
+REM  join this stick's own Wi-Fi networks, and System\Install-CPSEarlyApps.ps1
+REM  to install VLC before the first sign-in. An answer file copied in from
+REM  anywhere else does not, so add the calls whenever one is missing. findstr
 REM  is instant, so PowerShell only starts when there is something to do.
-if exist "%~d0\autounattend.xml" if exist "%ROOT%System\Repair-CPSAnswerFile.ps1" (
-  findstr /c:"Add-CPSWifi" "%~d0\autounattend.xml" >nul 2>&1
-  if errorlevel 1 powershell.exe -ExecutionPolicy Bypass -NoProfile -File "%ROOT%System\Repair-CPSAnswerFile.ps1"
+set "CPS_HOOKS_OK=1"
+if exist "%~d0\autounattend.xml" (
+  findstr /c:"Add-CPSWifi" "%~d0\autounattend.xml" >nul 2>&1 || set "CPS_HOOKS_OK="
+  findstr /c:"Install-CPSEarlyApps" "%~d0\autounattend.xml" >nul 2>&1 || set "CPS_HOOKS_OK="
 )
+if not defined CPS_HOOKS_OK if exist "%ROOT%System\Repair-CPSAnswerFile.ps1" (
+  powershell.exe -ExecutionPolicy Bypass -NoProfile -File "%ROOT%System\Repair-CPSAnswerFile.ps1"
+)
+set "CPS_HOOKS_OK="
 
 REM --- Back from a self-update that replaced this menu? ------------------------
 REM  Option 3 updates the scripts and then downloads the software. If the update
