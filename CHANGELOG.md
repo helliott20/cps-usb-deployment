@@ -12,6 +12,7 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ### Fixed
 - **A build no longer leaves Edge as the default browser without saying so.** The "Make Chrome the default browser" step now checks what Windows actually uses for web links and PDFs on the account running the build. If it is not Chrome, the step shows a warning with the reason (Chrome not installed, installed only after the account's first sign-in, or changed afterwards) and copies what Windows Setup's system script reported into the build log. Before, the only sign was Chrome asking to be made the default.
+- **Chrome kept asking to be made the default browser** even though Windows already had it as the default (links, http, https and .html all went to Chrome). That prompt is Chrome's own, separate from Windows' setting. The "Make Chrome the default browser" step now sets Google's machine policy `DefaultBrowserSettingEnabled = 0`, so Chrome never asks. Handback removes it again.
 - **Setup's log said the default browser was NOT set when it was.** The answer file's System script, the build's default browser step and handback read Chrome's and DISM's exit codes after the process had gone, got nothing back, and logged "DISM returned  - default browser NOT changed". They now keep hold of the process so the real exit code is logged. The System script fix reaches a stick when its answer file is regenerated.
 
 ## [1.4.2] - 2026-12-08

@@ -82,6 +82,7 @@ The only supported route is an OEM associations XML (`System\CPS-DefaultApps.xml
 - **Handback** removes the associations again, so returned laptops stop pushing Chrome at new accounts.
 - **PDFs open in Chrome** (Dec 2026, Harry's choice). Chrome's PDF ProgId is `ChromePDF`, not `ChromeHTML`. Acrobat was ruled out because it installs after the CPS account's first sign-in, so Windows would only ever apply it to Client.
 - **The build checks the result** (`Test-CPSDefaultBrowser`). It reads the CPS account's real `http`/`https`/`.pdf` choice (`UserChoiceLatest`, then `UserChoice`) and warns with the reason if it is not Chrome, comparing when the profile, Chrome and the file arrived and copying Setup's `CPS-System.log` lines. Before this, Chrome's own "make me the default" prompt was the only sign of a failure.
+- **Chrome's own prompt** is separate from Windows' default. On the 8 Dec build (Windows 11 26H2) Windows had ChromeHTML for http/https/.html and links opened in Chrome, yet Chrome still asked. The DefaultBrowser tweak sets Chrome policy `DefaultBrowserSettingEnabled = 0`; handback removes it. Setup's `CPS-System.log` had also logged "DISM returned  - NOT changed" because exit codes were read without holding the process handle; fixed.
 - **Ruled out:** the "Set a default associations configuration file" policy re-applies at every sign-in but only on domain- or Entra-joined PCs; CPS laptops are workgroup machines. Registry/SetUserFTA hacks are blocked by UCPD.
 
 ### Done on 10 August

@@ -2025,7 +2025,33 @@ function Set-CPSDefaultBrowser {
         Write-CPSLog "Could not import default app associations - $( $_.Exception.Message )" -Level 'WARN'
     }
 
+    Set-CPSChromeDefaultCheckOff
     Test-CPSDefaultBrowser
+}
+
+
+function Set-CPSChromeDefaultCheckOff {
+    <#
+        Stops Chrome asking to be made the default browser.
+
+        Chrome's own "make me the default" prompt is separate from what Windows
+        actually uses. On the 8 Dec 2026 build Windows had Chrome for http,
+        https and .html (links opened in Chrome), yet Chrome still asked. The
+        CPS default is decided by CPS-DefaultApps.xml and checked by
+        Test-CPSDefaultBrowser, so Chrome has no reason to ask staff or clients.
+
+        Google's documented machine policy for this: DefaultBrowserSettingEnabled
+        = 0 means Chrome never checks whether it is the default and greys out
+        its "Make default" button. Handback removes it again.
+    #>
+    $key = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
+    try {
+        if ( -not ( Test-Path -LiteralPath $key ) ) { New-Item -Path $key -Force -ErrorAction 'Stop' | Out-Null }
+        New-ItemProperty -LiteralPath $key -Name 'DefaultBrowserSettingEnabled' -PropertyType 'DWord' -Value 0 -Force -ErrorAction 'Stop' | Out-Null
+        Write-CPSLog 'Chrome will not ask to be made the default browser (Chrome policy DefaultBrowserSettingEnabled = 0)' -Level 'OK'
+    } catch {
+        Write-CPSLog "Could not set Chrome's default browser policy - $( $_.Exception.Message )" -Level 'WARN'
+    }
 }
 
 
