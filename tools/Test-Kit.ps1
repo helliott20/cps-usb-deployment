@@ -587,6 +587,39 @@ try {
     $env:ProgramFiles = $pfSaved
 }
 
+# --- 8b. Focusrite Control 2 and its driver ---------------------------------------
+# Comes from Focusrite's evergreen link, installs silently with a time limit,
+# checks its driver went on, and handback removes the app and its drivers.
+Write-Host ''
+try {
+    . ( Join-Path $kit 'System\CPS-AppCatalog.ps1' )
+    . ( Join-Path $kit 'System\CPS-Tasks.ps1' )
+    $fr = @( Get-CPSAppCatalog | Where-Object { $_.Key -eq 'FocusriteControl' } )
+    if ( $fr.Count -eq 1 -and $fr[0].Source.Type -eq 'Direct' -and $fr[0].Source.AlwaysCheck -and
+         $fr[0].Source.Url -like 'https://releases.focusrite.com/*/latest/Focusrite-Control-2.exe' -and
+         $fr[0].File -like $fr[0].FilePattern -and 'Focusrite Control 2 1.1232.exe' -like $fr[0].FilePattern ) {
+        Pass 'Focusrite Control 2 comes from Focusrite''s latest link and is checked every time'
+    } else { Fail 'Focusrite Control 2 is missing from the catalogue or not set to download from Focusrite''s latest link' }
+    if ( $fr.Count -eq 1 -and $fr[0].Install.Type -eq 'exe' -and $fr[0].Install.Args -match '/VERYSILENT' -and
+         $fr[0].Install.Args -match '/SUPPRESSMSGBOXES' -and [int] $fr[0].Install.TimeoutMinutes -gt 0 -and
+         $fr[0].PostInstall -and $fr[0].DriverProvider -eq 'Focusrite*' ) {
+        Pass 'Focusrite Control 2 installs silently, checks its driver and has its drivers removed at handback'
+    } else { Fail 'Focusrite Control 2 install switches, time limit, driver check or DriverProvider are wrong' }
+
+    $handback = Get-Content -LiteralPath ( Join-Path $kit 'System\Handback-CPS.ps1' ) -Raw
+    if ( $handback -match "'FocusriteControl'\s*=\s*'Focusrite'" -and $handback -match 'Remove-CPSDriverPackages' ) {
+        Pass 'handback uninstalls Focusrite Control 2 and removes its drivers'
+    } else { Fail 'handback does not uninstall Focusrite Control 2 or remove its drivers' }
+
+    $none = Get-CPSDriverPackages -Provider 'CPS test provider that does not exist*'
+    if ( $null -ne $none -and $none.Count -eq 0 ) { Pass 'reading the driver store for a provider with no drivers gives an empty list' }
+    else { Fail 'Get-CPSDriverPackages did not return an empty list' }
+    if ( ( Remove-CPSDriverPackages -Provider 'CPS test provider that does not exist*' ) -eq 0 ) { Pass 'removing drivers that are not there removes nothing' }
+    else { Fail 'Remove-CPSDriverPackages claimed to remove drivers that are not there' }
+} catch {
+    Fail "Focusrite tests crashed: $( $_.Exception.Message ) at $( $_.InvocationInfo.PositionMessage )"
+}
+
 # --- 9. Taskbar on the main display only ------------------------------------------
 # A hive file made with reg save stands in for C:\Users\Default\NTUSER.DAT.
 Write-Host ''
