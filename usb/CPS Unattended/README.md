@@ -255,7 +255,7 @@ It counts the recordings first and makes you type `DELETE` to confirm if it find
 1. **Copy any recordings off `C:\CPS\Recordings` first**
 2. Open **`CPS MENU.cmd`** and choose **R**
 
-In the CPS and Client accounts it empties Desktop (keeping shortcuts), Documents, Downloads, Pictures, Videos and Music, the recycle bin, temp files, and the recent-files lists in Windows, Word, Excel and PowerPoint. It shows you the recordings and asks you to type `DELETE` before removing them. Then it puts back the wallpaper and lock screen (for both accounts), power settings, OBS profile and scenes, the `C:\CPS` folders, firewall rules and AI settings.
+In the CPS and Client accounts it empties Desktop (keeping shortcuts), Documents, Downloads, Pictures, Videos and Music, the recycle bin, temp files, and the recent-files lists in Windows, Word, Excel and PowerPoint. It shows you the recordings and asks you to type `DELETE` before removing them. Then it puts back the wallpaper and lock screen (for both accounts), the taskbar on the main display only (for both accounts), power settings, OBS profile and scenes, the `C:\CPS` folders, firewall rules and AI settings.
 
 **It does not sign anything out.** Office, Dropbox, Chrome and every app's settings are left alone, as is installed software. **Dropbox and OneDrive folders are never touched**, even if they sit inside Documents - deleting synced files would delete them from the cloud too.
 

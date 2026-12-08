@@ -23,6 +23,10 @@
       7. Installers run the way a build runs them: output into the app's
          log file and off the screen, exit codes kept, and the build waits
          for installers that hand over to a second copy of themselves.
+      8. The taskbar-on-the-main-display-only setting reaches the current
+         user and a hive file standing in for the Default profile, and the
+         hive is unloaded afterwards. Needs administrator (GitHub's runners
+         are); skipped otherwise.
 
     Exit code 0 if everything passed, 1 if anything failed.
 #>
@@ -432,6 +436,58 @@ public static class FakeSetup {
     Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
 } catch {
     Fail "installer tests crashed: $( $_.Exception.Message ) at $( $_.InvocationInfo.PositionMessage ) $( $_.ScriptStackTrace )"
+}
+
+# --- 8. Taskbar on the main display only ------------------------------------------
+# A hive file made with reg save stands in for C:\Users\Default\NTUSER.DAT.
+Write-Host ''
+$isAdmin = ( New-Object System.Security.Principal.WindowsPrincipal( [System.Security.Principal.WindowsIdentity]::GetCurrent() ) ).IsInRole( [System.Security.Principal.WindowsBuiltInRole]::Administrator )
+if ( -not $isAdmin ) {
+    Write-Host '  SKIP  taskbar setting tests (need administrator to load a hive)' -ForegroundColor 'Yellow'
+} else {
+    $adv    = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
+    $before = Get-ItemProperty -LiteralPath $adv -Name 'MMTaskbarEnabled' -ErrorAction SilentlyContinue
+    $box    = Join-Path ( [System.IO.Path]::GetTempPath() ) ( 'CPSHiveTest_' + [guid]::NewGuid().ToString( 'N' ) )
+    try {
+        . ( Join-Path $kit 'System\CPS-AppCatalog.ps1' )
+        . ( Join-Path $kit 'System\CPS-Tasks.ps1' )
+        New-Item -Path $box -ItemType 'Directory' -Force | Out-Null
+        $hive   = Join-Path $box 'NTUSER.DAT'
+        $tmpKey = 'HKCU\Software\CPSKitTest_' + [guid]::NewGuid().ToString( 'N' )
+        $null = & reg.exe add $tmpKey /f 2>&1
+        $null = & reg.exe save $tmpKey $hive /y 2>&1
+        $null = & reg.exe delete $tmpKey /f 2>&1
+
+        Set-CPSTaskbarMainDisplayOnly -Accounts @() -DefaultHive $hive
+
+        $cur = ( Get-ItemProperty -LiteralPath $adv -Name 'MMTaskbarEnabled' -ErrorAction SilentlyContinue ).MMTaskbarEnabled
+        if ( $cur -eq 0 ) { Pass 'taskbar on the main display only for the current user' }
+        else { Fail "current user's MMTaskbarEnabled is '$cur', not 0" }
+
+        if ( -not ( Test-Path -LiteralPath 'Registry::HKEY_USERS\CPSTaskbarDefault' ) ) { Pass 'Default profile hive unloaded afterwards' }
+        else { Fail 'Default profile hive was left loaded' }
+
+        $script:hiveValue = $null
+        $read = Invoke-CPSOnHiveFile -HiveFile $hive -Mount 'CPSKitTestRead' -Action {
+            param( $Root )
+            $script:hiveValue = ( Get-ItemProperty -LiteralPath "$Root\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" -Name 'MMTaskbarEnabled' -ErrorAction 'Stop' ).MMTaskbarEnabled
+        }
+        if ( $read -and $script:hiveValue -eq 0 ) { Pass 'taskbar on the main display only for new accounts (Default profile)' }
+        else { Fail "Default profile hive has MMTaskbarEnabled '$( $script:hiveValue )' (read ok: $read)" }
+
+        $catalogKeys = @( Get-CPSTweakCatalog | ForEach-Object { $_.Key } )
+        if ( $catalogKeys.IndexOf( 'TaskbarMainDisplay' ) -ge 0 -and $catalogKeys.IndexOf( 'TaskbarMainDisplay' ) -lt $catalogKeys.IndexOf( 'TaskbarPins' ) ) { Pass 'TaskbarMainDisplay runs before TaskbarPins restarts Explorer' }
+        else { Fail 'TaskbarMainDisplay is missing from the settings tasks or runs after TaskbarPins' }
+        $unknown = @( ( & ( Join-Path $kit 'System\CPS-Config.ps1' ) -DefaultsOnly ).ResetTasks | Where-Object { $catalogKeys -notcontains $_ } )
+        if ( $unknown.Count -eq 0 ) { Pass 'every ResetTasks key is a settings task' }
+        else { Fail "ResetTasks names unknown settings tasks: $( $unknown -join ', ' )" }
+    } catch {
+        Fail "taskbar setting tests crashed: $( $_.Exception.Message ) at $( $_.InvocationInfo.PositionMessage )"
+    } finally {
+        if ( $before ) { Set-ItemProperty -LiteralPath $adv -Name 'MMTaskbarEnabled' -Value $before.MMTaskbarEnabled -Type 'DWord' -Force }
+        else { Remove-ItemProperty -LiteralPath $adv -Name 'MMTaskbarEnabled' -Force -ErrorAction SilentlyContinue }
+        Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 Write-Host ''
