@@ -113,7 +113,7 @@ Before downloading, scroll up and confirm these survived the URL restore:
 - **Scripts → System scripts** — **replace the contents entirely** with `answer-file/scripts/1 - System script.ps1` (from the repository). Type **ps1**. This is the version that installs Chrome and sets it as the default browser; the one restored from your saved URL is the old one.
 - **Scripts → FirstLogon scripts** — **replace the contents entirely** with `answer-file/scripts/2 - FirstLogon script.ps1`. Type **ps1**.
 - Accounts still show `CPS` (Administrators) and `Client` (Users)
-- Wi-Fi still shows `CPS Wi-Fi Network` (only one network fits here; any others go on the stick with menu option 6, and the build adds them)
+- Wi-Fi still shows `CPS Wi-Fi Network` (only one network fits here; any others go on the stick with menu option 6, and the System script adds them during Setup)
 
 Paste both from `answer-file/scripts/` in the repository — file 1 into System scripts, file 2 into FirstLogon scripts.
 

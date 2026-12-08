@@ -77,6 +77,16 @@ if not exist "%ROOT%System\CPS-Local.ps1" (
   )
 )
 
+REM --- Wi-Fi during Windows Setup ---------------------------------------------
+REM  The answer file has to call System\Add-CPSWifi.ps1 for Windows Setup to
+REM  join this stick's own Wi-Fi networks. An answer file copied in from
+REM  anywhere else does not, so add the call whenever it is missing. findstr
+REM  is instant, so PowerShell only starts when there is something to do.
+if exist "%~d0\autounattend.xml" if exist "%ROOT%System\Repair-CPSAnswerFile.ps1" (
+  findstr /c:"Add-CPSWifi" "%~d0\autounattend.xml" >nul 2>&1
+  if errorlevel 1 powershell.exe -ExecutionPolicy Bypass -NoProfile -File "%ROOT%System\Repair-CPSAnswerFile.ps1"
+)
+
 REM --- Back from a self-update that replaced this menu? ------------------------
 REM  Option 3 updates the scripts and then downloads the software. If the update
 REM  replaced the menu, the new menu is started with this flag so the download

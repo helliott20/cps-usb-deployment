@@ -124,6 +124,7 @@ $ErrorActionPreference = 'Continue'
     # want the log to say which piece was missing.
     $chromeMsi = $null
     $assoc     = $null
+    $wifi      = $null
 
     foreach ( $drive in ( Get-PSDrive -PSProvider 'FileSystem' -ErrorAction 'SilentlyContinue' |
                           Where-Object { $_.Root -match '^[A-Z]:\\$' } ) ) {
@@ -134,6 +135,11 @@ $ErrorActionPreference = 'Continue'
             if ( -not $assoc ) {
                 $candidate = Join-Path $cpsFolder 'System\CPS-DefaultApps.xml'
                 if ( Test-Path -LiteralPath $candidate ) { $assoc = $candidate }
+            }
+
+            if ( -not $wifi ) {
+                $candidate = Join-Path $cpsFolder 'System\Add-CPSWifi.ps1'
+                if ( Test-Path -LiteralPath $candidate ) { $wifi = $candidate }
             }
 
             if ( -not $chromeMsi ) {
@@ -156,6 +162,26 @@ $ErrorActionPreference = 'Continue'
             if ( $chromeMsi -and $assoc ) { break }
         }
         if ( $chromeMsi -and $assoc ) { break }
+    }
+
+    # -------------------------------------------------------------------------
+    # THE STICK'S OWN WI-FI NETWORKS
+    # -------------------------------------------------------------------------
+    # The answer file holds one Wi-Fi network. The rest are in the stick's
+    # settings (menu option 6). Adding them here, in the specialize pass,
+    # means Windows Setup joins one before its "connect you to a network"
+    # screen. The script never hangs and logs to C:\CPS\Logs\CPS-SetupWifi.log.
+    if ( -not $wifi ) {
+        Write-Host 'Add-CPSWifi.ps1 not found on any drive - only the answer file''s own Wi-Fi network is set up.'
+    } else {
+        Write-Host "Adding the stick's Wi-Fi networks: $wifi"
+        $wproc = Start-Process -FilePath 'powershell.exe' `
+                               -ArgumentList @( '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$wifi`"" ) `
+                               -PassThru -NoNewWindow -ErrorAction 'SilentlyContinue'
+        if ( $wproc -and -not $wproc.WaitForExit( 5 * 60 * 1000 ) ) {
+            Write-Host 'Wi-Fi script exceeded 5 minutes - killing it and carrying on.'
+            try { $wproc.Kill() } catch { }
+        }
     }
 
     if ( -not $chromeMsi ) {

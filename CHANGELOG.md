@@ -8,6 +8,9 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 ## [Unreleased]
 
 ### Fixed
+- **Windows Setup still asked for the Wi-Fi password.** The answer file only got the call to `Add-CPSWifi.ps1` when someone pressed Save in option 6, so an answer file that reached the stick any other way (copied, re-downloaded, or saved before 1.2.2) never had it, and Setup only knew `CPS Wi-Fi Network`. Now the menu adds the call itself whenever the stick's `autounattend.xml` lacks it (new `System\Repair-CPSAnswerFile.ps1`), option 4 adds it instead of only warning, and the answer file's System script (`answer-file/scripts/1 - System script.ps1`) runs `Add-CPSWifi.ps1` too, so a newly generated answer file has it built in.
+
+### Fixed
 - **HP sound that only starts after opening the Sound panel, again.** HP's drivers alone did not fix it. The HP drivers step now also sets up "CPS - wake sound" (`C:\CPS\Wake-CPSSound.ps1`), which at every logon sets the default playback device and opens each speaker's level meter, as the Sound panel does, and at the first logon opens and closes the Sound panel itself. It logs what it found to `C:\CPS\Logs\Sound.log`. Menu option D sets it up on a laptop that is already built.
 
 ## [1.2.2] - 2026-12-06
