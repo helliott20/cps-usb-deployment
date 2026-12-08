@@ -237,33 +237,50 @@ function Write-CPSDriverHealth {
 }
 
 
-function Install-CPSSoundWake {
+function Install-CPSSoundDiag {
     <#
         .SYNOPSIS
-        Works around the "no sound until you open the Sound panel" bug.
-        Copies Wake-CPSSound.ps1 to C:\CPS, runs it now and sets it to run
-        at every logon. See that script for what it does.
+        Sets up evidence gathering for the first-boot sound bug (no sound
+        until the Sound panel is opened). Read only: it changes nothing about
+        the sound. See Get-CPSSoundDiag.ps1.
+
+        Copies Get-CPSSoundDiag.ps1 to C:\CPS, writes C:\CPS\Sound-Check.cmd
+        (run it while the laptop is silent) and registers the
+        "CPS - sound diagnostics" task, which takes a snapshot at each of
+        the first five logons.
     #>
-    $src = Join-Path $PSScriptRoot 'Wake-CPSSound.ps1'
-    $dst = 'C:\CPS\Wake-CPSSound.ps1'
+    $src = Join-Path $PSScriptRoot 'Get-CPSSoundDiag.ps1'
+    $dst = 'C:\CPS\Get-CPSSoundDiag.ps1'
     $ps  = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    if ( -not ( Test-Path -LiteralPath $src ) ) { Write-CPSLog 'Wake-CPSSound.ps1 is missing from the stick' -Level 'WARN'; return }
+    if ( -not ( Test-Path -LiteralPath $src ) ) { Write-CPSLog 'Get-CPSSoundDiag.ps1 is missing from the stick' -Level 'WARN'; return }
     try {
         [void] [System.IO.Directory]::CreateDirectory( 'C:\CPS\Logs' )
         Copy-Item -LiteralPath $src -Destination $dst -Force -ErrorAction Stop
-
-        $action = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dst`""
-        $trigger = New-ScheduledTaskTrigger -AtLogOn
-        $trigger.Delay = 'PT15S'
-        $principal = New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545' -RunLevel 'Limited'   # whoever logs on
-        $settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ( New-TimeSpan -Minutes 2 )
-        Register-ScheduledTask -TaskName 'CPS - wake sound' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
-        Write-CPSLog 'Sound fix: "CPS - wake sound" runs at every logon (log: C:\CPS\Logs\Sound.log)' -Level 'OK'
+        Set-Content -LiteralPath 'C:\CPS\Sound-Check.cmd' -Encoding Ascii -Value @(
+            '@echo off'
+            'rem Run while the laptop is silent, before opening the Sound settings.'
+            "`"$ps`" -NoProfile -ExecutionPolicy Bypass -File `"$dst`" -Stage check"
+        )
+        Unregister-ScheduledTask -TaskName 'CPS - wake sound' -Confirm:$false -ErrorAction SilentlyContinue
+        $action    = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$dst`" -Stage logon"
+        $trigger   = New-ScheduledTaskTrigger -AtLogOn
+        $trigger.Delay = 'PT20S'
+        $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType 'ServiceAccount' -RunLevel 'Highest'
+        $settings  = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ( New-TimeSpan -Minutes 5 )
+        Register-ScheduledTask -TaskName 'CPS - sound diagnostics' -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force -ErrorAction Stop | Out-Null
+        Write-CPSLog 'Sound diagnostics: snapshots at the first logons; run C:\CPS\Sound-Check.cmd while the laptop is silent' -Level 'INFO'
     } catch {
-        Write-CPSLog "Sound fix could not be set up - $( $_.Exception.Message )" -Level 'WARN'
+        Write-CPSLog "Sound diagnostics could not be set up - $( $_.Exception.Message )" -Level 'WARN'
     }
-    # Now as well, without the Sound panel: it opens once at the first logon.
-    try { & $ps -NoProfile -ExecutionPolicy Bypass -File $dst -NoPanel | Out-Null } catch { }
+}
+
+
+function Invoke-CPSSoundSnapshot {
+    param( [string] $Stage )
+    $diagFile = Join-Path $PSScriptRoot 'Get-CPSSoundDiag.ps1'
+    if ( -not ( Test-Path -LiteralPath $diagFile ) ) { return }
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    try { & $ps -NoProfile -ExecutionPolicy Bypass -File $diagFile -Stage $Stage | Out-Null } catch { }
 }
 
 
@@ -431,6 +448,7 @@ function Install-CPSHPDrivers {
     }
 
     # --- 4. Run it -----------------------------------------------------------
+    if ( -not $ListOnly ) { Invoke-CPSSoundSnapshot -Stage 'hp-before' }
     $hpiaArgs = @(
         '/Operation:Analyze'
         "/Action:$( if ( $ListOnly ) { 'List' } else { 'Install' } )"
@@ -473,7 +491,11 @@ function Install-CPSHPDrivers {
         Install-CPSWindowsUpdateDrivers -ListOnly:$ListOnly
     }
 
-    if ( -not $ListOnly ) { Reset-CPSAudioServices; Install-CPSSoundWake }
+    if ( -not $ListOnly ) {
+        Invoke-CPSSoundSnapshot -Stage 'hp-after'
+        Reset-CPSAudioServices
+        Install-CPSSoundDiag
+    }
     Write-CPSDriverHealth
     Write-CPSLog "Full HP Image Assistant report and log: $report" -Level 'INFO'
 

@@ -7,8 +7,8 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
-### Fixed
-- **HP sound that only starts after opening the Sound panel, again.** HP's drivers alone did not fix it. The HP drivers step now also sets up "CPS - wake sound" (`C:\CPS\Wake-CPSSound.ps1`), which at every logon sets the default playback device and opens each speaker's level meter, as the Sound panel does, and at the first logon opens and closes the Sound panel itself. It logs what it found to `C:\CPS\Logs\Sound.log`. Menu option D sets it up on a laptop that is already built.
+### Changed
+- **HP sound bug: evidence instead of a workaround.** The "wake sound" logon task is gone. To find the real cause of the ProBook sound that only starts after opening the Sound panel, the HP drivers step now takes read-only snapshots of the sound setup (endpoint registry, default device, devices and drivers, services, pending restart, events) before and after HP's drivers go on, and at the first five logons. `C:\CPS\Sound-Check.cmd`, run while the laptop is silent, takes a snapshot, asks you to open the Sound panel, takes another, shows what changed and zips it all to `C:\CPS\Logs\SoundDiag_<date>.zip`.
 
 ## [1.2.2] - 2026-12-06
 
