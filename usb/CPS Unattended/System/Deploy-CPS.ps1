@@ -211,12 +211,16 @@ function Invoke-CPSBuildSelfUpdate {
     # up a build.
     $proc = Start-Process -FilePath 'powershell.exe' -PassThru -NoNewWindow `
                           -ArgumentList @( '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$updater`"" )
+    # Touch .Handle straight away: without it, a process started with
+    # -PassThru reports an empty ExitCode once it has finished, and an
+    # up-to-date stick was logged as "Stick update failed".
+    $null = $proc.Handle
     if ( -not $proc.WaitForExit( 5 * 60 * 1000 ) ) {
         try { $proc.Kill() } catch { }
         Write-CPSLog 'Stick update took over 5 minutes - stopped it, building with the scripts on the stick' -Level 'WARN'
         return $false
     }
-    if ( $proc.ExitCode -ne 0 ) {
+    if ( $null -ne $proc.ExitCode -and $proc.ExitCode -ne 0 ) {
         Write-CPSLog 'Stick update failed - building with the scripts already on the stick (option 8 tries again)' -Level 'WARN'
         return $false
     }

@@ -7,6 +7,9 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+### Fixed
+- **"Stick update failed" when the stick was already up to date.** The build's update check read the updater's exit code too late, got nothing back, and took that as a failure. It now reads it properly, so an up-to-date stick is logged as such and a real update carries on with the new scripts.
+
 ## [1.4.1] - 2026-12-08
 
 ### Fixed
