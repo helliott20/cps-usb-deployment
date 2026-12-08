@@ -294,6 +294,10 @@ $CPSConfig = @{
     # If there is no internet, or GitHub cannot be reached, it says so and
     # carries on with the scripts already on the stick. It never blocks the
     # software download.
+    #
+    # A fresh Windows build also does this first, when the laptop has
+    # internet, and then carries on with the new scripts. $false stops that
+    # too.
     AutoUpdate    = $true
 
     # owner/name of the GitHub repository the scripts come from.
