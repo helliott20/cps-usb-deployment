@@ -756,6 +756,18 @@ function Update-CPSAppFromInternet {
             Write-CPSLog "$( $App.Name ): the USB copy is the latest build" -Level 'SKIP'
             return $dest
         }
+
+        # No checksum (an evergreen link such as Focusrite's): ask the server
+        # how big the file is, as option 3 does. The same size means the same
+        # release, so there is no point pulling it down again while someone
+        # waits for the laptop. A server that will not say gets downloaded.
+        if ( -not $resolved.Sha256 -and ( Test-Path -LiteralPath $dest ) ) {
+            $remoteSize = Get-CPSRemoteSize -Url $resolved.Url
+            if ( $remoteSize -and $remoteSize -eq ( Get-Item -LiteralPath $dest ).Length ) {
+                Write-CPSLog "$( $App.Name ): the USB copy is the same size as the server's - using it" -Level 'SKIP'
+                return $dest
+            }
+        }
         $r = Save-CPSDownload -Url $resolved.Url -Destination $dest -DisplayName $App.Name
 
         if ( $r.Success ) {
@@ -885,7 +897,9 @@ function Install-CPSApp {
 
         # -------------------------------------------------------------------
         'exe' {
-            $r = Invoke-CPSInstaller -FilePath $path -Arguments ( & $expandArgs $App.Install.Args ) -LogPath $appLog
+            $exeTimeout = 30
+            if ( $App.Install.TimeoutMinutes ) { $exeTimeout = [int] $App.Install.TimeoutMinutes }
+            $r = Invoke-CPSInstaller -FilePath $path -Arguments ( & $expandArgs $App.Install.Args ) -TimeoutMinutes $exeTimeout -LogPath $appLog
             if ( $r.Success ) {
                 $rebootNeeded = $r.RebootNeeded
             } else {
@@ -1167,19 +1181,24 @@ function Install-CPSApp {
         # and nothing else - no Start menu entry, no shortcuts.
         #
         # Anything here runs ONLY after detection has confirmed the install, so
-        # it can assume the application is really present. A failure is logged
-        # and ignored: a missing shortcut is not worth failing an install over.
+        # it can assume the application is really present. A failure does not
+        # fail the install (a missing shortcut is not worth that), but it does
+        # turn the app's line into a warning, so it is seen: the Focusrite
+        # driver check uses this to report a driver that did not go on.
+        $level = 'OK'
         if ( $App.PostInstall ) {
             try {
                 & $App.PostInstall
             } catch {
-                Write-CPSLog "  $name installed, but its tidy-up step failed - $( $_.Exception.Message )" -Level 'WARN'
+                Write-CPSLog "  $name installed, but its after-install step failed - $( $_.Exception.Message )" -Level 'WARN'
+                $level = 'WARN'
             }
         }
 
         $res = 'Installed'
-        if ( $rebootNeeded ) { $res = 'Installed (reboot pending)' }
-        return @{ Key = $App.Key; Name = $name; Result = $res; Level = 'OK' }
+        if ( $level -eq 'WARN' ) { $res = 'Installed, with a warning' }
+        if ( $rebootNeeded ) { $res += ' (reboot pending)' }
+        return @{ Key = $App.Key; Name = $name; Result = $res; Level = $level }
     }
 
     # The installer said it succeeded but we cannot find the app. Usually means

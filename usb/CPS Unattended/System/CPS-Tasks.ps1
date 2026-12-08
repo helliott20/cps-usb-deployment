@@ -453,6 +453,88 @@ function Invoke-CPSInstaller {
 
 
 # ---------------------------------------------------------------------------
+# DRIVER PACKAGES
+# ---------------------------------------------------------------------------
+# Some apps bring a hardware driver with them (Focusrite Control 2 carries the
+# Focusrite USB audio driver). The app's own uninstaller may or may not take
+# the driver out of Windows' driver store, so the build checks the driver
+# went on, and handback takes off whatever is left.
+
+function Get-CPSDriverPackages {
+    <#
+        Third-party driver packages in Windows' driver store whose provider
+        matches -Provider (a wildcard, e.g. 'Focusrite*'). Returns objects with
+        Driver (the oemNN.inf name Windows gave it), OriginalFileName (just
+        the file name), ProviderName and Version. Empty if there are none or
+        the store cannot be read.
+    #>
+    param( [Parameter(Mandatory)] [string] $Provider )
+
+    $found = @()
+    try {
+        # DISM's view, not pnputil's text: pnputil's output is translated,
+        # so its "Provider Name:" lines are not there on every Windows.
+        $found = @( Get-WindowsDriver -Online -ErrorAction 'Stop' |
+                    Where-Object { $_.ProviderName -like $Provider } |
+                    ForEach-Object {
+                        [pscustomobject] @{
+                            Driver           = [string] $_.Driver
+                            OriginalFileName = $( if ( $_.OriginalFileName ) { Split-Path -Leaf ( [string] $_.OriginalFileName ) } else { '' } )
+                            ProviderName     = [string] $_.ProviderName
+                            Version          = [string] $_.Version
+                        }
+                    } )
+    } catch {
+        Write-CPSLog "Could not read the driver store - $( $_.Exception.Message )" -Level 'WARN'
+    }
+    return ,$found
+}
+
+
+function Remove-CPSDriverPackages {
+    <#
+        Takes every driver package from -Provider out of the driver store (and
+        off any device using it, which then falls back to Windows' own driver).
+        Logs each one. Returns how many were removed.
+    #>
+    param(
+        [Parameter(Mandatory)] [string] $Provider,
+        [switch] $WhatIf
+    )
+
+    $removed = 0
+    $packages = Get-CPSDriverPackages -Provider $Provider
+    if ( $packages.Count -eq 0 ) {
+        Write-CPSLog "No $Provider drivers in the driver store" -Level 'SKIP'
+        return 0
+    }
+    $pnputil = Join-Path $env:SystemRoot 'System32\pnputil.exe'
+    foreach ( $pkg in $packages ) {
+        $what = '{0} driver {1} {2} ({3})' -f $pkg.ProviderName, $pkg.OriginalFileName, $pkg.Version, $pkg.Driver
+        if ( $pkg.Driver -notmatch '^oem\d+\.inf$' ) {
+            # Only packages Windows filed as third-party. Never one of its own.
+            Write-CPSLog "Left $what alone - not a third-party driver package" -Level 'SKIP'
+            continue
+        }
+        if ( $WhatIf ) {
+            Write-CPSLog "WOULD REMOVE $what" -Level 'INFO'
+            continue
+        }
+        $out  = & $pnputil /delete-driver $pkg.Driver /uninstall /force 2>&1
+        $code = $LASTEXITCODE
+        if ( $code -in @( 0, 3010 ) ) {
+            Write-CPSLog "Removed $what" -Level 'OK'
+            $removed++
+        } else {
+            Write-CPSLog "Could not remove $what - pnputil returned $code" -Level 'WARN'
+            foreach ( $line in @( $out ) ) { if ( "$line".Trim() ) { Write-CPSLog "  $( "$line".Trim() )" -Level 'INFO' } }
+        }
+    }
+    return $removed
+}
+
+
+# ---------------------------------------------------------------------------
 # PORTABLE APPS
 # ---------------------------------------------------------------------------
 # Some tools come as a single program with no installer at all - "PDF to

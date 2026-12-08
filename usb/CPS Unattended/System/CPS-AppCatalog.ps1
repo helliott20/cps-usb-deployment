@@ -25,11 +25,19 @@
     Install     How Deploy-CPS.ps1 installs it. See install types below.
     Detect      Scriptblock returning $true if the app is already installed.
     Notes       Free text shown in the GUI tooltip and the deployment report.
+    PostInstall Optional scriptblock run once the app is detected. If it
+                throws, the app's line turns into a warning with the message.
+    DriverProvider
+                Optional wildcard matched against the provider of driver
+                packages in Windows' driver store. Handback removes the ones
+                that match after uninstalling the app.
 
     SOURCE TYPES
     ------------
     Direct       Static "evergreen" URL that always serves the current version.
-                 Fields: Url
+                 Fields: Url, AlwaysCheck ($true: ask the server for the
+                 file's size on every refresh and online build, not only when
+                 the copy is old, and download only when it differs)
     GitHubLatest Newest release asset from a GitHub repo.
                  Fields: Repo (owner/name), AssetMatch (wildcard pattern),
                  AlwaysCheck ($true: compare with GitHub's SHA-256 on every
@@ -46,7 +54,8 @@
     INSTALL TYPES
     -------------
     msi          msiexec /i <file> <Args>
-    exe          <file> <Args>
+    exe          <file> <Args>. Optional TimeoutMinutes (default 30): how
+                 long before a silent install is taken to be stuck on a dialog.
     zipmsi       Extract the ZIP, find the MSI named MsiName, install it.
                  Fields: MsiName, Args
     exeTry       Try each switch set in ArgsList in order until Detect passes.
@@ -567,6 +576,69 @@ function Get-CPSAppCatalog {
                           "${env:ProgramFiles(x86)}\d&b audiotechnik\R1" )
         }
         Notes    = 'Downloaded straight from the d&b update server - no login needed. mDNSResponder.exe must be allowed through the firewall or device discovery fails; the deploy script adds that rule. CAN-only amps (D6/D12/E-PAC) still need the R60 USB-to-CAN interface driver, installed separately.'
+    }
+
+    $apps += @{
+        Key      = 'FocusriteControl'
+        Name     = 'Focusrite Control 2 + driver'
+        Category = 'Audio'
+        Default  = $true
+        SubHire  = $true
+        # ONE installer covers every Focusrite interface CPS is likely to plug
+        # in: Focusrite Control 2 itself plus the Focusrite USB (and PCIe) ASIO
+        # driver it carries inside. Focusrite Control 2 runs Scarlett 4th Gen,
+        # Vocaster, and (since 2025) Scarlett 3rd Gen, Clarett USB, Clarett+
+        # and the Scarlett 2nd Gen 6i6/18i8/18i20. The driver underneath is the
+        # same for all of them, so even an interface the app does not manage
+        # gets its ASIO driver from this.
+        #
+        # The original "Focusrite Control" (v1) is NOT installed: Focusrite say
+        # it must be uninstalled before Focusrite Control 2 will talk to a
+        # device, and v2 has replaced it for all of the above.
+        #
+        # The URL is Focusrite's own "latest" link (the one their download
+        # page uses), so it always serves the current release under the same
+        # name. AlwaysCheck: option 3 and an online build ask the server for
+        # its size every time (one small request) and download only when it
+        # differs from the stick's copy. Offline, the stick's copy is used.
+        #
+        # Inno Setup. /VERYSILENT also runs the bundled driver installer with
+        # no window. An independent test install of 1.1232 (Nov 2026) went
+        # through unattended in under 20 seconds and put the drivers on, so
+        # there is no "Would you like to install this device software?"
+        # prompt to answer. If a future release ever brings one back, the
+        # timeout below stops it rather than hang the build, and the check in
+        # PostInstall reports the missing driver. /LOG puts Inno's own log
+        # beside this app's output log.
+        File        = 'Focusrite-Control-2.exe'
+        FilePattern = 'Focusrite*Control*2*.exe'
+        Source   = @{ Type = 'Direct'; Url = 'https://releases.focusrite.com/com.focusrite.focusrite-control/latest/Focusrite-Control-2.exe'; AlwaysCheck = $true }
+        Install  = @{
+            Type = 'exe'
+            Args = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /LOG="{LogDir}\Setup.log"'
+            # Normally done in under a minute. Anything still running after
+            # 15 is waiting on a dialog nobody will answer.
+            TimeoutMinutes = 15
+        }
+        Detect   = {
+            Test-CPSAppInstalled -DisplayNameLike @( 'Focusrite Control 2*' ) `
+                -Paths @( "$env:ProgramFiles\Focusrite\Focusrite Control 2\Focusrite Control 2.exe" )
+        }
+        # The app can be there without its driver (the driver installer runs
+        # as a separate step inside Inno's). Without the driver the interface
+        # still works as a basic class-compliant device, but with no ASIO and
+        # no mixer, so a missing driver is a warning, not a quiet OK.
+        PostInstall = {
+            $found = Get-CPSDriverPackages -Provider 'Focusrite*'
+            if ( $found.Count -eq 0 ) {
+                throw 'the Focusrite audio driver did not install: Focusrite Control 2 is there, but there is no Focusrite driver in Windows'' driver store. Run the installer from the stick by hand to see what it asks.'
+            }
+            Write-CPSLog ( '  Focusrite drivers in the driver store: ' + ( ( $found | ForEach-Object { '{0} {1}' -f $_.OriginalFileName, $_.Version } ) -join ', ' ) ) -Level 'INFO'
+        }
+        # Handback takes these driver packages out of Windows' driver store
+        # after uninstalling the app, so nothing of ours is left behind.
+        DriverProvider = 'Focusrite*'
+        Notes    = 'Focusrite Control 2 and the Focusrite USB ASIO driver, for Scarlett (2nd Gen 6i6/18i8/18i20, 3rd and 4th Gen), Clarett USB, Clarett+ and Vocaster interfaces. Downloaded from Focusrite''s own "latest" link, checked for a new release every time there is internet. Installs silently with its driver; the build warns if the driver did not go on. Handback removes the app and its drivers.'
     }
 
     # -----------------------------------------------------------------------

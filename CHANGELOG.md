@@ -7,6 +7,14 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+### Added
+- **Focusrite Control 2 and the Focusrite audio driver are on the build list** (Audio, on for builds and sub-hires). One installer covers Scarlett 2nd Gen 6i6/18i8/18i20, 3rd and 4th Gen, Clarett USB, Clarett+ and Vocaster interfaces, with the Focusrite USB ASIO driver inside. Option 3 downloads it from Focusrite's own "latest" link and, like a build with internet, asks the server for its size every time, downloading only when there is a new release; offline, the stick's copy is used. It installs silently with one line on screen and its own log (plus Inno Setup's log, `FocusriteControl\Setup.log`), stops after 15 minutes if anything ever waits on a dialog, and the line turns into a warning if the driver did not reach Windows' driver store. Handback with `-RemoveSoftware` uninstalls it and removes Focusrite's driver packages from the driver store.
+
+### Changed
+- **A build with internet no longer re-downloads an unchanged installer from an evergreen link** once the stick's copy is over 30 days old. It now asks the server for the file's size first, as option 3 does, and keeps the stick's copy when it matches.
+- A step's line now shows a warning when an app installed but its after-install step failed (a Start menu entry, a driver check), instead of a plain OK with the warning underneath.
+- Handback skips an uninstall entry that an earlier uninstaller already removed, and runs Inno Setup uninstallers with `/SUPPRESSMSGBOXES /NORESTART`, so a message box cannot leave it waiting.
+
 ## [1.5.0] - 2026-12-08
 
 ### Added
