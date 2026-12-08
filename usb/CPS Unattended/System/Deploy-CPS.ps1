@@ -22,6 +22,9 @@
     -Apps chrome,zoom     Install only these (by Key). Implies -Unattended.
     -SkipTweaks           Install software but change no system settings.
     -WhatIf               Show what would happen without doing any of it.
+    -NoSelfUpdate         Do not try to update the stick from GitHub first.
+                          (A fresh build does try, when it has internet and
+                          AutoUpdate is on - see "UPDATE THE STICK FIRST".)
 #>
 
 [CmdletBinding()]
@@ -35,7 +38,9 @@ param(
 
     [switch] $SkipTweaks,
 
-    [switch] $WhatIf
+    [switch] $WhatIf,
+
+    [switch] $NoSelfUpdate
 )
 
 $ErrorActionPreference = 'Continue'
@@ -96,6 +101,7 @@ if ( -not ( Test-CPSAdmin ) ) {
         )
         if ( $Unattended ) { $argList += '-Unattended' }
         if ( $SkipTweaks ) { $argList += '-SkipTweaks' }
+        if ( $NoSelfUpdate ) { $argList += '-NoSelfUpdate' }
 
         # -WhatIf and -Apps MUST be forwarded too. Dropping -WhatIf turns a dry
         # run into a real deployment the moment elevation kicks in, which is the
@@ -154,6 +160,103 @@ if ( $script:CPSLogFile ) {
             ''
         ) | Out-File -FilePath $script:CPSLogFile -Append -Encoding 'UTF8'
     } catch { }
+}
+
+
+# ===========================================================================
+# UPDATE THE STICK FIRST
+# ===========================================================================
+# A fresh build (-Mode Build, started by the answer file) tries to bring the
+# stick's scripts up to date from GitHub before it does anything else, so
+# the build - and every later build from this stick - uses the latest
+# release. It uses Update-CPSKit.ps1, exactly as menu option 8 does, so it
+# only replaces the kit's own files: never Software\, never CPS-Local.ps1
+# (the passwords), never autounattend.xml.
+#
+# No internet, GitHub down, or anything goes wrong: it says so and the build
+# carries on with the scripts already on the stick. If the scripts changed,
+# this script starts the NEW Deploy-CPS.ps1 with the same options and hands
+# over to it.
+#
+# Not for sub-hires: those are started from the menu, where option 8 is one
+# key away, and the running menu could not be replaced underneath itself.
+function Invoke-CPSBuildSelfUpdate {
+    $updater = Join-Path $here 'Update-CPSKit.ps1'
+    if ( -not ( Test-Path -LiteralPath $updater ) ) { return $false }
+    if ( $script:CPSConfigCache.AutoUpdate -eq $false ) {
+        Write-CPSLog 'Stick update skipped (AutoUpdate is off)' -Level 'SKIP'
+        return $false
+    }
+
+    Write-CPSLog 'Checking GitHub for newer CPS scripts before the build...' -Level 'INFO'
+    $online = $false
+    try { $online = Test-CPSInternet -TimeoutSeconds 5 } catch { }
+    if ( -not $online -and ( Get-Command 'Install-CPSWifiNetworks' -ErrorAction 'SilentlyContinue' ) ) {
+        # Windows Setup normally joined a network already. If not, try the
+        # stick's networks now (the Wi-Fi step later does no harm repeating it).
+        try { Install-CPSWifiNetworks } catch { }
+        try { $online = Test-CPSInternet -TimeoutSeconds 5 } catch { }
+    }
+    if ( -not $online ) {
+        Write-CPSLog 'No internet - building with the scripts already on the stick' -Level 'SKIP'
+        return $false
+    }
+
+    $versionFile = Join-Path $here 'VERSION'
+    $commitFile  = Join-Path $here 'COMMIT'
+    $before = ( Get-Content -LiteralPath $versionFile -Raw -ErrorAction 'SilentlyContinue' ) + '|' +
+              ( Get-Content -LiteralPath $commitFile -Raw -ErrorAction 'SilentlyContinue' )
+
+    # In its own process with a time limit: a stalled download must never hold
+    # up a build.
+    $proc = Start-Process -FilePath 'powershell.exe' -PassThru -NoNewWindow `
+                          -ArgumentList @( '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$updater`"" )
+    if ( -not $proc.WaitForExit( 5 * 60 * 1000 ) ) {
+        try { $proc.Kill() } catch { }
+        Write-CPSLog 'Stick update took over 5 minutes - stopped it, building with the scripts on the stick' -Level 'WARN'
+        return $false
+    }
+    if ( $proc.ExitCode -ne 0 ) {
+        Write-CPSLog 'Stick update failed - building with the scripts already on the stick (option 8 tries again)' -Level 'WARN'
+        return $false
+    }
+
+    $after = ( Get-Content -LiteralPath $versionFile -Raw -ErrorAction 'SilentlyContinue' ) + '|' +
+             ( Get-Content -LiteralPath $commitFile -Raw -ErrorAction 'SilentlyContinue' )
+    if ( $after -eq $before ) {
+        Write-CPSLog 'The stick''s scripts are already the latest' -Level 'OK'
+        return $false
+    }
+
+    # No menu is running during a build, so put the new menu in place now.
+    $kitDir     = Split-Path -Parent $here
+    $pendingCmd = Join-Path $kitDir 'CPS MENU.cmd.new'
+    if ( Test-Path -LiteralPath $pendingCmd ) {
+        try { Move-Item -LiteralPath $pendingCmd -Destination ( Join-Path $kitDir 'CPS MENU.cmd' ) -Force -ErrorAction 'Stop' } catch { }
+    }
+    # The new scripts may bring answer-file fixes for the NEXT build.
+    $repair = Join-Path $here 'Repair-CPSAnswerFile.ps1'
+    if ( Test-Path -LiteralPath $repair ) {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $repair | Out-Null
+    }
+    Write-CPSLog ( 'Stick updated to {0} - continuing the build with the new scripts' -f ( Get-Content -LiteralPath $versionFile -TotalCount 1 ).Trim() ) -Level 'OK'
+    return $true
+}
+
+if ( $Mode -eq 'Build' -and -not $NoSelfUpdate -and -not $WhatIf ) {
+    $updated = $false
+    try { $updated = Invoke-CPSBuildSelfUpdate } catch {
+        Write-CPSLog "Stick update check failed: $( $_.Exception.Message ) - carrying on" -Level 'WARN'
+    }
+    if ( $updated ) {
+        $argList = @( '-ExecutionPolicy', 'Bypass', '-NoProfile', '-File', "`"$PSCommandPath`"", '-Mode', $Mode, '-NoSelfUpdate' )
+        if ( $Unattended ) { $argList += '-Unattended' }
+        if ( $SkipTweaks ) { $argList += '-SkipTweaks' }
+        if ( $Apps )       { $argList += '-Apps'; $argList += ( $Apps -join ',' ) }
+        $child = Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -NoNewWindow -PassThru
+        $child.WaitForExit()
+        exit $child.ExitCode
+    }
 }
 
 Write-Host ''
