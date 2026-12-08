@@ -641,6 +641,7 @@ if ( $WhatIf ) {
             $proc = Start-Process -FilePath 'dism.exe' `
                                   -ArgumentList @( '/online', '/remove-defaultappassociations' ) `
                                   -PassThru -WindowStyle 'Hidden' -ErrorAction 'Stop'
+            $null = $proc.Handle   # without this, .ExitCode is empty once DISM has exited
             if ( -not $proc.WaitForExit( 5 * 60 * 1000 ) ) {
                 try { $proc.Kill() } catch { }
                 Write-CPSLog 'DISM took longer than 5 minutes removing the default app associations - Chrome may still be forced on new accounts' -Level 'WARN'
