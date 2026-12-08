@@ -7,6 +7,9 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+### Fixed
+- **Windows Setup could freeze on the stick's Wi-Fi step** after "Wi-Fi '...' added". The check for "are we online yet" used Windows' network list, which can block indefinitely that early in Setup. During Setup the step now only adds the networks and asks Windows to connect, never waits, and runs under a hard 90-second limit after which it is stopped and Setup carries on. The online check everywhere is now a plain 3-second connection test that cannot hang.
+
 ## [1.4.0] - 2026-12-08
 
 ### Added
