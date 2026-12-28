@@ -36,7 +36,7 @@ jobs:
           "worker exit $LASTEXITCODE"; Get-Content "$w\r.json", "$w\l.log"
           # The worker with a list of its own making: the real tool, a real package, told it is needed
           $mod = "$w\fake.psm1"
-          "Import-Module '$m' -Force`nfunction Get-LnvUpdate { param(`$Model,[switch]`$DetailedLog,`$LogPath) Lenovo.Client.Update\Get-LnvUpdate -Model 21HM -All -NoTestApplicable -NoTestInstalled | Where-Object { `$_.ID -in 'nzawl15w','n3xuj35w' } }`nExport-ModuleMember -Function Get-LnvUpdate" | Set-Content $mod
+          "Import-Module '$m' -Force -Global`nfunction Get-LnvUpdate { param(`$Model,[switch]`$DetailedLog,`$LogPath) Lenovo.Client.Update\Get-LnvUpdate -Model 21HM -All -NoTestApplicable -NoTestInstalled | Where-Object { `$_.ID -in 'nzawl15w','n3xuj35w' } }`nExport-ModuleMember -Function Get-LnvUpdate" | Set-Content $mod
           mkdir "$w\keep\nzawl15w" | Out-Null; 'junk' | Set-Content "$w\keep\nzawl15w\nzawl15w.exe"
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$sys\Invoke-CPSLenovoUpdate.ps1" -Module $mod -Packages "$w\p2" -Result "$w\r2.json" -LogPath "$w\l2.log" -StickPackages "$w\keep"
           "worker exit $LASTEXITCODE"; Get-Content "$w\r2.json", "$w\l2.log"
