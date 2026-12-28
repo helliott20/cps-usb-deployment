@@ -127,7 +127,7 @@ function Expand-CPSLenovoTool {
     $psd = Join-Path $Destination 'Lenovo.Client.Update.psd1'
     if ( -not ( Test-Path -LiteralPath $psd ) ) { throw "$( Split-Path -Leaf $Package ) does not hold Lenovo's module" }
     $bad = @()
-    foreach ( $f in @( Get-ChildItem -LiteralPath $Destination -Include '*.ps1', '*.psm1', '*.psd1', '*.dll' -File -Recurse ) ) {
+    foreach ( $f in @( Get-ChildItem -LiteralPath $Destination -File -Recurse | Where-Object { $_.Extension -in @( '.ps1', '.psm1', '.psd1', '.dll', '.exe' ) } ) ) {
         $s = Get-AuthenticodeSignature -LiteralPath $f.FullName
         if ( $s.Status -ne 'Valid' -or "$( $s.SignerCertificate.Subject )" -notmatch 'O="?Lenovo' ) { $bad += "$( $f.Name ) ($( $s.Status ))" }
     }
