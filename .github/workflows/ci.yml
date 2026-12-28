@@ -19,40 +19,59 @@ jobs:
         shell: powershell
         run: .\tools\Test-Kit.ps1
 
-      - name: TEMPORARY - try the Lenovo tool for real
+      - name: TEMPORARY - installs and the settings window, for real
         shell: powershell
         run: |
           $sys = "$PWD\usb\CPS Unattended\System"
-          $script:CPSConfigCache = @{ LenovoModels = @( '21HM', '83A1' ) }
+          $script:CPSConfigCache = @{}
           . "$sys\CPS-AppCatalog.ps1"; . "$sys\CPS-Download.ps1"; . "$sys\CPS-Tasks.ps1"; . "$sys\CPS-Drivers.ps1"
-          $w = "$env:RUNNER_TEMP\ln"; $script:LenovoDir = "$w\Lenovo"
-          function Get-CPSStickRoot { "$env:RUNNER_TEMP\ln\stick\" }
-          Get-CPSLenovoToolLatest | Out-String
-          Update-CPSLenovoToolOnStick | Out-String
-          Update-CPSWinPELenovoDrivers | ForEach-Object { "$( $_.Level ) $( $_.Name ): $( $_.Result )" }
-          Update-CPSWinPELenovoDrivers | ForEach-Object { "$( $_.Level ) $( $_.Name ): $( $_.Result )" }
-          Get-ChildItem "$w\stick" -Recurse -Filter *.inf | ForEach-Object FullName
-          "no such model: $( $null -eq ( Get-CPSLenovoCatalog -Type 'ZZZZ' ) )"
+          $w = "$env:RUNNER_TEMP\ln"; $script:LenovoDir = "$w\Lenovo"; mkdir $w, "$w\exp", "$w\shots" | Out-Null
+          pnputil /export-driver * "$w\exp" | Select-Object -Last 3
+          'matched, in store:';     Install-CPSMatchingDrivers -Folder "$w\exp" | ConvertTo-Json -Depth 4
+          function Test-CPSDriverStored { $false }
+          'matched, through pnputil:'; Install-CPSMatchingDrivers -Folder "$w\exp" | ConvertTo-Json -Depth 4
+          $null = Update-CPSLenovoToolOnStick
           $m = Expand-CPSLenovoTool -Package ( Find-CPSLenovoTool ) -Destination "$w\mod"
-          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$sys\Invoke-CPSLenovoUpdate.ps1" -Module $m -Packages "$w\p" -Result "$w\r.json" -LogPath "$w\l.log" -ListOnly -Model 21HM
-          "worker exit $LASTEXITCODE"
-          Get-Content "$w\r.json"; Get-Content "$w\l*.log" | Select-Object -Last 60
-          # Save and re-use, with packages forced past the "does it apply" tests
-          Import-Module $m
-          $one = Get-LnvUpdate -Model 21HM -All -NoTestApplicable -NoTestInstalled | Where-Object { $_.ID -eq 'nzawl15w' -or $_.Title -match 'WLAN' } | Select-Object -First 1
-          $one | Select-Object ID, Name, Title, Type, RebootType | Format-List | Out-String
-          "unattended $( $one.Installer.Unattended ); files $( ( $one.Files | ForEach-Object { [IO.Path]::GetFileName( $_.Name ) } ) -join ',' )"
-          $one | Save-LnvUpdate -Path "$w\p"
-          Get-ChildItem "$w\p" -Recurse | ForEach-Object { "$( $_.FullName ) $( $_.Length )" }
-          Copy-Item "$w\p" "$w\Lenovo\Packages\21HM" -Recurse -Force
-          Install-CPSSavedPackages -Hardware @{ IsLenovo = $true; LenovoType = '21HM' } -WorkDir "$w\x" | ConvertTo-Json -Depth 5
-          # A real driver of this runner, to see the matching and pnputil work
-          $k = @( Get-ChildItem "$env:SystemRoot\INF\oem*.inf" )
-          "device ids: $( ( Get-CPSDeviceIdSet ).Count ); oem infs $( $k.Count )"
-          Register-CPSDriverHoldSafety; Suspend-CPSDriverUpdates; Register-CPSDriverHoldSafety
-          Get-ScheduledTask -TaskName $script:CPSDriverHoldTask | Out-String
-          Start-ScheduledTask -TaskName $script:CPSDriverHoldTask; Start-Sleep 8
-          "held after the safety task: $( Test-CPSDriverUpdatesHeld ); task left: $( [bool]( Get-ScheduledTask -TaskName $script:CPSDriverHoldTask -ErrorAction SilentlyContinue ) )"
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$sys\Invoke-CPSLenovoUpdate.ps1" -Module $m -Packages "$w\p" -Result "$w\r.json" -LogPath "$w\l.log" -Model 21HM
+          "worker exit $LASTEXITCODE"; Get-Content "$w\r.json", "$w\l.log"
+          # The worker with a list of its own making: the real tool, a real package, told it is needed
+          $mod = "$w\fake.psm1"
+          "Import-Module '$m' -Force`nfunction Get-LnvUpdate { param(`$Model,[switch]`$DetailedLog,`$LogPath) Lenovo.Client.Update\Get-LnvUpdate -Model 21HM -All -NoTestApplicable -NoTestInstalled | Where-Object { `$_.ID -in 'nzawl15w','n3xuj35w' } }`nExport-ModuleMember -Function Get-LnvUpdate" | Set-Content $mod
+          mkdir "$w\keep\nzawl15w" | Out-Null; 'junk' | Set-Content "$w\keep\nzawl15w\nzawl15w.exe"
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$sys\Invoke-CPSLenovoUpdate.ps1" -Module $mod -Packages "$w\p2" -Result "$w\r2.json" -LogPath "$w\l2.log" -StickPackages "$w\keep"
+          "worker exit $LASTEXITCODE"; Get-Content "$w\r2.json", "$w\l2.log"
+          $d = Get-Content "$w\r2.json" -Raw | ConvertFrom-Json
+          "kept on stick: $( Save-CPSLenovoPackagesToStick -From "$w\p2" -To "$w\keep2" -Updates @( $d.Updates ) )"; Get-ChildItem "$w\keep2" -Recurse -File | ForEach-Object { "$( $_.FullName ) $( $_.Length )" }
+
+          # Settings window
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile( "$sys\Setup-CPSStick.ps1", [ref] $null, [ref] $null )
+          $here = $sys; . "$sys\CPS-LocalSettings.ps1"; . "$sys\CPS-AnswerFile.ps1"
+          foreach ( $f in $ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] } ) { . ( [scriptblock]::Create( $f.Extent.Text ) ) }
+          Set-CPSLocalSetting -SystemDir $sys -Key 'LenovoModels' -Value @( [ordered] @{ Id = '21HM'; Name = 'ThinkPad X1 Carbon Gen 11' } )
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $timer = New-Object System.Windows.Forms.Timer; $timer.Interval = 1500
+          $timer.Add_Tick( {
+              $timer.Stop()
+              $f = [System.Windows.Forms.Application]::OpenForms[0]
+              $t = $f.Controls | Where-Object { $_ -is [System.Windows.Forms.TabControl] }
+              foreach ( $i in 0..( $t.TabPages.Count - 1 ) ) {
+                  $t.SelectedIndex = $i; $f.Refresh(); [System.Windows.Forms.Application]::DoEvents()
+                  $b = New-Object System.Drawing.Bitmap( $f.Width, $f.Height ); $f.DrawToBitmap( $b, ( New-Object System.Drawing.Rectangle( 0, 0, $f.Width, $f.Height ) ) ); $b.Save( "$w\shots\tab$i.png" )
+              }
+              $lv = $t.TabPages[1].Controls | Where-Object { $_ -is [System.Windows.Forms.ListView] }
+              $new = New-Object System.Windows.Forms.ListViewItem( '83A1' ); [void] $new.SubItems.Add( 'Lenovo' ); [void] $new.SubItems.Add( 'V15' ); [void] $lv.Items.Add( $new )
+              ( $t.TabPages[3].Controls | Where-Object { $_.Text -like 'TEST: fast*' } ).Checked = $true
+              ( $f.Controls | Where-Object { $_.Text -eq 'Save' } ).PerformClick()
+          } )
+          $timer.Start()
+          "window outcome: $( Show-CPSSettingsWindow )"
+          Get-Content "$sys\CPS-Local.ps1" | Select-String 'Models|FastDrivers|Id ='
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shots
+          path: ${{ runner.temp }}/ln/shots
 
       # Does everything the Release workflow does except commit, tag and
       # publish, so a broken release is found here rather than on the day.

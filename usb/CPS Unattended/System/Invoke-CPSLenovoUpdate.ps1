@@ -49,7 +49,11 @@ try {
         if ( $Model ) { $ask.Model = $Model }
         $detail = [System.IO.Path]::ChangeExtension( $LogPath, ".check$pass.log" )
         $found = @( Get-LnvUpdate @ask -DetailedLog -LogPath $detail -WarningAction SilentlyContinue -ErrorVariable problems -ErrorAction SilentlyContinue 6>$null )
-        foreach ( $e in @( $problems ) ) { Write-Line "  note: $e" }
+        # Not a problem: how PowerShell reports a "Select-Object -First 1".
+        $problems = @( $problems | Where-Object { $_ -and "$_" -notmatch 'StopUpstreamCommandsException' } )
+        foreach ( $e in $problems ) { Write-Line "  note: $e" }
+        # "Nothing needed" must not hide "could not look".
+        if ( $pass -eq 1 -and $found.Count -eq 0 -and $problems.Count -gt 0 ) { throw "$( $problems.Count ) of Lenovo's packages could not be checked - $( $problems[0] )" }
 
         # Drivers only, silent only, and none that restart the laptop.
         $want = @()
