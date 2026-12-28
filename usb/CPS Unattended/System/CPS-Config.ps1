@@ -208,8 +208,11 @@ $CPSConfig = @{
     #
     # Id is Lenovo's "machine type": the first four characters of the model
     # number on the label underneath, e.g. 21HM for a 21HMCTO1WW.
-    #   @{ Id = '21HM'; Name = 'ThinkPad X1 Carbon Gen 11' }
-    LenovoModels = @()
+    # The E590 was sold under two, so both are here.
+    LenovoModels = @(
+        @{ Id = '20NB'; Name = 'ThinkPad E590' }
+        @{ Id = '20NC'; Name = 'ThinkPad E590' }
+    )
 
 
     # =======================================================================

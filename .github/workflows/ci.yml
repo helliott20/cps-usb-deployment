@@ -19,6 +19,25 @@ jobs:
         shell: powershell
         run: .\tools\Test-Kit.ps1
 
+      - name: TEMPORARY - ThinkPad E590 for real
+        shell: powershell
+        run: |
+          $sys = "$PWD\usb\CPS Unattended\System"
+          $script:CPSConfigCache = & "$sys\CPS-Config.ps1" -DefaultsOnly
+          . "$sys\CPS-AppCatalog.ps1"; . "$sys\CPS-Download.ps1"; . "$sys\CPS-Tasks.ps1"; . "$sys\CPS-Drivers.ps1"
+          $w = "$env:RUNNER_TEMP\ln"; $script:LenovoDir = "$w\Lenovo"
+          function Get-CPSStickRoot { "$env:RUNNER_TEMP\ln\stick\" }
+          Update-CPSWinPELenovoDrivers | ForEach-Object { "$( $_.Level ) $( $_.Name ): $( $_.Result )" }
+          Get-ChildItem "$w\stick" -Recurse -Filter *.inf | ForEach-Object FullName
+          "MB: $( ( Get-ChildItem "$w\stick" -Recurse -File | Measure-Object Length -Sum ).Sum / 1MB )"
+          $null = Update-CPSLenovoToolOnStick
+          function Get-CPSHardwareInfo { @{ Manufacturer = 'LENOVO'; Model = 'ThinkPad E590 (20NB001AGE)'; IsHP = $false; IsLenovo = $true; LenovoType = '20NB'; PlatformId = '' } }
+          Install-CPSLenovoDrivers -ListOnly | ConvertTo-Json
+          $m = Expand-CPSLenovoTool -Package ( Find-CPSLenovoTool ) -Destination "$w\mod"
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$sys\Invoke-CPSLenovoUpdate.ps1" -Module $m -Packages "$w\p" -Result "$w\r.json" -LogPath "$w\l.log" -ListOnly -Model 20NB
+          Get-Content "$w\r.json", "$w\l.log"; Get-Content "$w\l.check1.log" | Select-String 'Evaluated|unsigned|FAIL. _OS|FAIL. _Windows'
+          exit 0
+
       # Does everything the Release workflow does except commit, tag and
       # publish, so a broken release is found here rather than on the day.
       - name: Rehearse the next release

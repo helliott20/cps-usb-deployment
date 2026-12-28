@@ -25,7 +25,9 @@
       3. Keeps the packages it downloads on the stick, in
          Software\Lenovo\Packages\<machine type>\, for the next build.
       4. A Lenovo with no list (some home models) gets its drivers from
-         Windows Update instead.
+         Windows Update instead. One whose Windows 11 list has no sound driver
+         (the ThinkPad E590: Lenovo only list one for Windows 10) gets
+         whatever Windows Update has on top of Lenovo's.
 
     Dot-sourced by CPS-Drivers.ps1.
 #>
@@ -430,6 +432,10 @@ function Install-CPSLenovoDrivers {
     if ( $stick -and $updates.Count -gt 0 ) {
         $n = Save-CPSLenovoPackagesToStick -From $pkgs -To $stick -Updates $updates
         if ( $n -gt 0 ) { Write-CPSLog "Saved $n driver package(s) on the USB for the next build of this model" -Level 'INFO' }
+    }
+    if ( @( $list | Where-Object { $_.Category -eq 'Audio' } ).Count -eq 0 ) {
+        Write-CPSLog 'Lenovo list no Windows 11 sound driver for this model, so Windows Update is asked too' -Level 'INFO'
+        Install-CPSWindowsUpdateDrivers -ListOnly:$ListOnly
     }
     if ( -not $ListOnly ) { Reset-CPSAudioServices }
     Write-CPSDriverHealth

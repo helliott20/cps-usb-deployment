@@ -368,7 +368,8 @@ The log lists every driver it installed, any device still without a working driv
 - Same tick box, same menu option D, same need for internet. Drivers only: BIOS, firmware, Lenovo's apps and anything that restarts the laptop by itself are left alone, and listed in the log.
 - Packages are kept in `Software\Lenovo\Packages\<machine type>\` for the next build, and used by themselves when a build starts with no internet. Option 3 keeps the tool on the stick (`Software\Lenovo\`).
 - **Models** go by Lenovo's "machine type", the first four characters of the model number on the label underneath (`21HM` in `21HMCTO1WW`). Add them on the **Laptop models** tab with **Add Lenovo...** or **Add this laptop**, then run option 3 to put their Wi-Fi drivers in `$WinPEDriver$`. A build adds a new model by itself.
-- A Lenovo that Lenovo have no list for gets its drivers from Windows Update.
+- The ThinkPad E590 (`20NB` and `20NC`) is on the list already.
+- A Lenovo that Lenovo have no list for gets its drivers from Windows Update. So does the sound on a model whose Windows 11 list has no sound driver, such as the E590.
 - Turn it off with `LenovoDrivers = $false`. Lenovo's log is `C:\CPS\Logs\Lenovo_<date>.log`.
 
 **Fast drivers (test, off by default).** Option 6, **Builds and updates** tab. From the second build of a model, Windows Setup itself installs the drivers saved on the stick, but only the ones for that laptop, and Windows Update is kept from installing its own drivers until the build has finished. The normal driver step still runs afterwards, skips what is already right and fixes anything that is not. The first build of a model is a normal one. Log: `C:\CPS\Logs\CPS-SetupDrivers.log`. To go back, untick it.
