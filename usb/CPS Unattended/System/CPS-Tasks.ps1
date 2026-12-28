@@ -3079,7 +3079,7 @@ function Install-CPSWifiNetworks {
     <#
         Adds every enabled network from the settings to this laptop, then, if
         the laptop is not already online, tries to connect to them in order
-        so the steps after this one (HP drivers) have internet.
+        so the steps after this one (HP and Lenovo drivers) have internet.
 
         -NoWait (used during Windows Setup): add the networks, ask Windows to
         connect to the first one, and return at once - like the answer file's

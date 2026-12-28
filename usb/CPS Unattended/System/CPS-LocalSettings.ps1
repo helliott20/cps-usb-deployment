@@ -192,23 +192,35 @@ function Set-CPSLocalSetting {
 }
 
 
-function Get-CPSHPModelList {
+function ConvertTo-CPSModelList {
     <#
-        The HPModels setting as a tidy list of @{ Id = '8DF7'; Name = '...' },
-        whether it was written as tables or as plain codes. Codes are HP's
-        4-character platform IDs, upper case, no duplicates.
+        A models setting as a tidy list of @{ Id = '8DF7'; Name = '...' },
+        whether it was written as tables or as plain codes. Upper case, no
+        duplicates, and only codes matching $Pattern.
     #>
-    param( $Config )
+    param( $Models, [string] $Pattern )
     $out  = @()
     $seen = @{}
-    foreach ( $m in @( $Config.HPModels ) ) {
+    foreach ( $m in @( $Models ) ) {
         if ( $null -eq $m ) { continue }
         $id = ''; $name = ''
         if ( $m -is [System.Collections.IDictionary] ) { $id = "$( $m.Id )"; $name = "$( $m.Name )" } else { $id = "$m" }
         $id = $id.Trim().ToUpperInvariant()
-        if ( $id -notmatch '^[0-9A-F]{4}$' -or $seen.ContainsKey( $id ) ) { continue }
+        if ( $id -notmatch $Pattern -or $seen.ContainsKey( $id ) ) { continue }
         $seen[$id] = $true
         $out += [ordered] @{ Id = $id; Name = $name.Trim() }
     }
     return $out
+}
+
+function Get-CPSHPModelList {
+    <# HPModels. Ids are HP's 4-character platform IDs. #>
+    param( $Config )
+    return ( ConvertTo-CPSModelList -Models $Config.HPModels -Pattern '^[0-9A-F]{4}$' )
+}
+
+function Get-CPSLenovoModelList {
+    <# LenovoModels. Ids are Lenovo's 4-character machine types, e.g. 21HM. #>
+    param( $Config )
+    return ( ConvertTo-CPSModelList -Models $Config.LenovoModels -Pattern '^[0-9A-Z]{4}$' )
 }

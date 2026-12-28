@@ -730,19 +730,19 @@ function Get-CPSTweakCatalog {
     # saved on the stick, so the Wi-Fi step after it can connect.
     $tweaks += @{
         Key     = 'HPSavedDrivers'
-        Name    = 'HP drivers saved on this stick (incl. Wi-Fi)'
+        Name    = 'Drivers saved on this stick (incl. Wi-Fi)'
         Default = $true
         SubHire = $false   # not our laptop - the hire company manage its drivers
-        Notes   = 'HP laptops with no internet only; skipped otherwise. Installs the drivers HP Image Assistant saved on the stick on an earlier build of the same model, Wi-Fi included, so this laptop can get online. The first build of each model has none saved yet: use a network cable or phone tethering for that one.'
+        Notes   = 'HP and Lenovo laptops with no internet only; skipped otherwise. Installs the drivers saved on the stick on an earlier build of the same model, Wi-Fi included, so this laptop can get online. The first build of each model has none saved yet: use a network cable or phone tethering for that one.'
         Action  = {
-            if ( -not ( Get-Command 'Install-CPSHPCachedDrivers' -ErrorAction SilentlyContinue ) ) {
+            if ( -not ( Get-Command 'Install-CPSLaptopSavedDrivers' -ErrorAction SilentlyContinue ) ) {
                 throw 'CPS-Drivers.ps1 is out of date on this stick - run menu option 8 to update it'
             }
-            Install-CPSHPCachedDrivers
+            Install-CPSLaptopSavedDrivers
         }
     }
 
-    # Before HP drivers, which needs the internet.
+    # Before the drivers step, which needs the internet.
     $tweaks += @{
         Key     = 'Wifi'
         Name    = 'Wi-Fi networks from this stick'
@@ -754,18 +754,19 @@ function Get-CPSTweakCatalog {
 
     # Early, so a restart prompt from a driver never lands half way through
     # the other settings, and so the log shows the hardware state up front.
-    # Does nothing on a laptop that is not an HP.
+    # Does nothing on a laptop that is not an HP or a Lenovo. The key is from
+    # when it was HP only.
     $tweaks += @{
         Key     = 'HPDrivers'
-        Name    = 'HP drivers (HP Image Assistant)'
+        Name    = 'HP and Lenovo drivers'
         Default = $true
         SubHire = $false   # not our laptop - the hire company manage its drivers
-        Notes   = 'HP laptops only; skipped on anything else. Runs HP Image Assistant silently to install the drivers HP recommend for this exact model (drivers only - no BIOS, firmware or HP software). Fixes the HP sound problem where audio only works after opening the Sound dialog. Needs internet; driver packs are kept on the USB so the next build of the same model is faster. Consumer HP models that HPIA does not support get their drivers from Windows Update instead.'
+        Notes   = 'HP and Lenovo laptops only; skipped on anything else. Runs the maker''s own driver tool silently (HP Image Assistant, or Lenovo.Client.Update) to install the drivers they recommend for this exact model (drivers only - no BIOS, firmware or extra software). Fixes the HP sound problem where audio only works after opening the Sound dialog. Needs internet; driver packs are kept on the USB so the next build of the same model is faster. Home models the maker''s tool does not cover get their drivers from Windows Update instead.'
         Action  = {
-            if ( -not ( Get-Command 'Install-CPSHPDrivers' -ErrorAction SilentlyContinue ) ) {
-                throw 'CPS-Drivers.ps1 is missing from the System folder - run menu option 8 to update the stick'
+            if ( -not ( Get-Command 'Install-CPSLaptopDrivers' -ErrorAction SilentlyContinue ) ) {
+                throw 'CPS-Drivers.ps1 is missing or out of date on this stick - run menu option 8 to update the stick'
             }
-            $null = Install-CPSHPDrivers
+            $null = Install-CPSLaptopDrivers
         }
     }
 

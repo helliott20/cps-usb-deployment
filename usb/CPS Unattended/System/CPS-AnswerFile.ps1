@@ -256,6 +256,9 @@ function ConvertFrom-CPSAnswerTemplate {
 #   Install-CPSEarlyApps.ps1  installs the apps that must be there before the
 #                             first sign-in (VLC), so the default apps reach
 #                             the CPS and Client accounts.
+#   Install-CPSSetupDrivers.ps1  the fast-drivers test method: installs the
+#                             drivers saved on the stick for this model. Does
+#                             nothing unless FastDrivers is on (option 6).
 #
 # Only the calls go in the answer file. They are added, in this order, after
 # schneegans' own specialize commands (which run the System script and so
@@ -264,6 +267,7 @@ function ConvertFrom-CPSAnswerTemplate {
 $CPSAnswerHooks = @(
     @{ Script = 'Add-CPSWifi.ps1';          Description = 'CPS: Wi-Fi networks from the stick' }
     @{ Script = 'Install-CPSEarlyApps.ps1'; Description = 'CPS: apps needed before the first sign-in' }
+    @{ Script = 'Install-CPSSetupDrivers.ps1'; Description = 'CPS: drivers saved on the stick (test method)' }
 )
 $CPSWifiHookScript = 'Add-CPSWifi.ps1'
 

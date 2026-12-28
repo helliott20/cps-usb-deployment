@@ -19,6 +19,41 @@ jobs:
         shell: powershell
         run: .\tools\Test-Kit.ps1
 
+      - name: TEMPORARY - try the Lenovo tool for real
+        shell: powershell
+        run: |
+          $sys = "$PWD\usb\CPS Unattended\System"
+          $script:CPSConfigCache = @{ LenovoModels = @( '21HM', '83A1' ) }
+          . "$sys\CPS-AppCatalog.ps1"; . "$sys\CPS-Download.ps1"; . "$sys\CPS-Tasks.ps1"; . "$sys\CPS-Drivers.ps1"
+          $w = "$env:RUNNER_TEMP\ln"; $script:LenovoDir = "$w\Lenovo"
+          function Get-CPSStickRoot { "$env:RUNNER_TEMP\ln\stick\" }
+          Get-CPSLenovoToolLatest | Out-String
+          Update-CPSLenovoToolOnStick | Out-String
+          Update-CPSWinPELenovoDrivers | ForEach-Object { "$( $_.Level ) $( $_.Name ): $( $_.Result )" }
+          Update-CPSWinPELenovoDrivers | ForEach-Object { "$( $_.Level ) $( $_.Name ): $( $_.Result )" }
+          Get-ChildItem "$w\stick" -Recurse -Filter *.inf | ForEach-Object FullName
+          "no such model: $( $null -eq ( Get-CPSLenovoCatalog -Type 'ZZZZ' ) )"
+          $m = Expand-CPSLenovoTool -Package ( Find-CPSLenovoTool ) -Destination "$w\mod"
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$sys\Invoke-CPSLenovoUpdate.ps1" -Module $m -Packages "$w\p" -Result "$w\r.json" -LogPath "$w\l.log" -ListOnly -Model 21HM
+          "worker exit $LASTEXITCODE"
+          Get-Content "$w\r.json"; Get-Content "$w\l*.log" | Select-Object -Last 60
+          # Save and re-use, with packages forced past the "does it apply" tests
+          Import-Module $m
+          $one = Get-LnvUpdate -Model 21HM -All -NoTestApplicable -NoTestInstalled | Where-Object { $_.ID -eq 'nzawl15w' -or $_.Title -match 'WLAN' } | Select-Object -First 1
+          $one | Select-Object ID, Name, Title, Type, RebootType | Format-List | Out-String
+          "unattended $( $one.Installer.Unattended ); files $( ( $one.Files | ForEach-Object { [IO.Path]::GetFileName( $_.Name ) } ) -join ',' )"
+          $one | Save-LnvUpdate -Path "$w\p"
+          Get-ChildItem "$w\p" -Recurse | ForEach-Object { "$( $_.FullName ) $( $_.Length )" }
+          Copy-Item "$w\p" "$w\Lenovo\Packages\21HM" -Recurse -Force
+          Install-CPSSavedPackages -Hardware @{ IsLenovo = $true; LenovoType = '21HM' } -WorkDir "$w\x" | ConvertTo-Json -Depth 5
+          # A real driver of this runner, to see the matching and pnputil work
+          $k = @( Get-ChildItem "$env:SystemRoot\INF\oem*.inf" )
+          "device ids: $( ( Get-CPSDeviceIdSet ).Count ); oem infs $( $k.Count )"
+          Register-CPSDriverHoldSafety; Suspend-CPSDriverUpdates; Register-CPSDriverHoldSafety
+          Get-ScheduledTask -TaskName $script:CPSDriverHoldTask | Out-String
+          Start-ScheduledTask -TaskName $script:CPSDriverHoldTask; Start-Sleep 8
+          "held after the safety task: $( Test-CPSDriverUpdatesHeld ); task left: $( [bool]( Get-ScheduledTask -TaskName $script:CPSDriverHoldTask -ErrorAction SilentlyContinue ) )"
+
       # Does everything the Release workflow does except commit, tag and
       # publish, so a broken release is found here rather than on the day.
       - name: Rehearse the next release

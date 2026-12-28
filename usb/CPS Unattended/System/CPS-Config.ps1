@@ -149,16 +149,16 @@ $CPSConfig = @{
 
 
     # =======================================================================
-    # HP DRIVERS (HP IMAGE ASSISTANT)
+    # DRIVERS: HP LAPTOPS (HP IMAGE ASSISTANT)
     # =======================================================================
-    # The "HP drivers" step of a build. On an HP laptop it runs HP Image
+    # The "HP and Lenovo drivers" step of a build. On an HP laptop it runs HP Image
     # Assistant silently and installs the drivers HP recommend for that exact
-    # model. On anything else it does nothing.
+    # model. (Lenovo laptops: next section.)
     #
     # This is the one part of a build that uses the internet even though
     # OnlineTopUp is off: which drivers a laptop needs depends on the exact
     # hardware, and HP's tool has to look that up. With no internet the step
-    # says so and is skipped; tick only "HP drivers" and run it again once the
+    # says so and is skipped; tick only "HP and Lenovo drivers" and run it again once the
     # laptop is on Wi-Fi.
     #
     # Driver packs it downloads are kept on the USB in Software\HP\SoftPaqs\,
@@ -175,7 +175,7 @@ $CPSConfig = @{
     HPDriversTimeoutMinutes = 45
 
     # The HP laptop models CPS uses. Edit the list in CPS MENU option 6
-    # ("HP laptops" tab), which also has a button to add the laptop you are
+    # ("Laptop models" tab), which also has a button to add the laptop you are
     # sitting at. A build adds a new model here by itself the first time it
     # runs HP Image Assistant on one.
     #
@@ -189,6 +189,41 @@ $CPSConfig = @{
     HPModels = @(
         @{ Id = '8DF7'; Name = 'HP ProBook 4 G1ah 14 inch' }
     )
+
+
+    # =======================================================================
+    # DRIVERS: LENOVO LAPTOPS (LENOVO.CLIENT.UPDATE)
+    # =======================================================================
+    # The same step on a Lenovo, with Lenovo's own driver tool. Drivers only;
+    # BIOS, firmware and Lenovo's apps are left alone. Packages it downloads
+    # are kept in Software\Lenovo\Packages\, one folder per model.
+    LenovoDrivers = $true
+
+    # Give up on it after this long.
+    LenovoDriversTimeoutMinutes = 45
+
+    # The Lenovo models CPS uses, for their Wi-Fi drivers in Windows Setup.
+    # Works exactly like HPModels above: edit it in CPS MENU option 6, and a
+    # build adds a new model by itself.
+    #
+    # Id is Lenovo's "machine type": the first four characters of the model
+    # number on the label underneath, e.g. 21HM for a 21HMCTO1WW.
+    #   @{ Id = '21HM'; Name = 'ThinkPad X1 Carbon Gen 11' }
+    LenovoModels = @()
+
+
+    # =======================================================================
+    # FAST DRIVERS (TEST)
+    # =======================================================================
+    # A quicker way to do the drivers, for HP and Lenovo, being tested. Off
+    # unless switched on for a stick in CPS MENU option 6.
+    #
+    # On the second and later builds of a model, Windows Setup installs the
+    # drivers saved on the stick (only those for that laptop), and Windows
+    # Update is kept from installing its own until the build has finished. The
+    # normal driver step still runs and puts right anything that is missing.
+    # Log: C:\CPS\Logs\CPS-SetupDrivers.log. See CPS-FastDrivers.ps1.
+    FastDrivers = $false
 
 
     # =======================================================================

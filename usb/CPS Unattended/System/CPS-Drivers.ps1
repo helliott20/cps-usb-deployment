@@ -1,9 +1,11 @@
 <#
     CPS-Drivers.ps1
     ---------------
-    Hardware drivers. At the moment that means HP laptops, using HP Image
-    Assistant (HPIA), HP's own tool for working out exactly which drivers a
-    particular model needs and installing them silently.
+    Hardware drivers. This file is the HP half, using HP Image Assistant
+    (HPIA), HP's own tool for working out exactly which drivers a particular
+    model needs and installing them silently. CPS-Lenovo.ps1 is the Lenovo
+    half and CPS-FastDrivers.ps1 the faster method being tested; both are
+    loaded from here. Install-CPSLaptopDrivers at the end picks the right one.
 
     WHY THIS EXISTS
     ---------------
@@ -16,7 +18,7 @@
 
     HOW IT RUNS
     -----------
-    Called from the "HP drivers" tick box in the deployment window. On a
+    Called from the "HP and Lenovo drivers" tick box in the deployment window. On a
     laptop that is not an HP it does nothing.
 
       1. Finds HPIA on the USB (Software\HP\HPIA\hp-hpia-*.exe). Menu option 3
@@ -43,7 +45,7 @@
     otherwise offline (OnlineTopUp), but drivers are the exception, because
     they depend on the exact hardware in front of you and cannot sensibly be
     pre-loaded for every model. With no internet this step says so and skips;
-    run the build again, or tick only "HP drivers", once the laptop is online.
+    run the build again, or tick only "HP and Lenovo drivers", once the laptop is online.
     Turn it off entirely with HPDrivers = $false (menu option 6).
 
     Dot-sourced by Deploy-CPS.ps1 and Refresh-Installers.ps1, after
@@ -63,6 +65,12 @@ if ( -not ( Get-Command 'Get-CPSHPModelList' -ErrorAction SilentlyContinue ) ) {
     . ( Join-Path $PSScriptRoot 'CPS-LocalSettings.ps1' )
 }
 $script:HPIADir = Join-Path $script:HPDir 'HPIA'
+
+# Lenovo laptops, and the fast-drivers test method. Both guarded: a stick part
+# way through an update can be missing them, and HP builds must still work.
+foreach ( $cpsPart in @( 'CPS-Lenovo.ps1', 'CPS-FastDrivers.ps1' ) ) {
+    if ( Test-Path -LiteralPath ( Join-Path $PSScriptRoot $cpsPart ) ) { . ( Join-Path $PSScriptRoot $cpsPart ) }
+}
 
 # What HPIA's exit codes mean, from the HPIA user guide (chapter 7).
 $script:HPIAExitCodes = @{
@@ -89,13 +97,15 @@ $script:HPIAExitCodes = @{
 function Get-CPSHardwareInfo {
     <#
         .SYNOPSIS
-        Who made this machine, which model it is, and HP's 4-character
-        platform ID (the motherboard product code HP key everything on).
+        Who made this machine, which model it is, HP's 4-character platform
+        ID (the motherboard product code HP key everything on), and Lenovo's
+        4-character machine type (the start of the model number). A Lenovo's
+        Model is its friendly name, with the model number after it.
     #>
     [CmdletBinding()]
     param()
 
-    $info = @{ Manufacturer = ''; Model = ''; PlatformId = ''; IsHP = $false }
+    $info = @{ Manufacturer = ''; Model = ''; PlatformId = ''; IsHP = $false; IsLenovo = $false; LenovoType = '' }
     try {
         $cs = Get-CimInstance -ClassName 'Win32_ComputerSystem' -ErrorAction Stop
         $info.Manufacturer = "$( $cs.Manufacturer )".Trim()
@@ -105,8 +115,25 @@ function Get-CPSHardwareInfo {
         $bb = Get-CimInstance -ClassName 'Win32_BaseBoard' -ErrorAction Stop
         $info.PlatformId = "$( $bb.Product )".Trim()
     } catch { }
+    # The same facts straight from the registry, in case WMI is not answering
+    # (during Windows Setup, say).
+    try {
+        $bios = Get-ItemProperty -LiteralPath 'HKLM:\HARDWARE\DESCRIPTION\System\BIOS' -ErrorAction Stop
+        if ( -not $info.Manufacturer ) { $info.Manufacturer = "$( $bios.SystemManufacturer )".Trim() }
+        if ( -not $info.Model )        { $info.Model        = "$( $bios.SystemProductName )".Trim() }
+        if ( -not $info.PlatformId )   { $info.PlatformId   = "$( $bios.BaseBoardProduct )".Trim() }
+    } catch { }
 
-    $info.IsHP = ( $info.Manufacturer -match '^(HP|Hewlett[- ]Packard)' )
+    $info.IsHP     = ( $info.Manufacturer -match '^(HP|Hewlett[- ]Packard)' )
+    $info.IsLenovo = ( $info.Manufacturer -match '^Lenovo' )
+    if ( $info.IsLenovo ) {
+        $number = $info.Model
+        if ( $number -match '^([0-9A-Za-z]{4})' ) { $info.LenovoType = $Matches[1].ToUpperInvariant() }
+        try {
+            $friendly = "$( ( Get-CimInstance -ClassName 'Win32_ComputerSystemProduct' -ErrorAction Stop ).Version )".Trim()
+            if ( $friendly -and $friendly -ne $number ) { $info.Model = "$friendly ($number)" }
+        } catch { }
+    }
     return $info
 }
 
@@ -340,10 +367,29 @@ function Install-CPSHPAudioSoftPaq {
     }
 
     $id   = [System.IO.Path]::GetFileNameWithoutExtension( $exe )
+    $fast = ( Get-Command 'Test-CPSFastDrivers' -ErrorAction SilentlyContinue ) -and ( Test-CPSFastDrivers )
+    if ( $fast -and ( Test-CPSSetupInstalled -Id $id ) ) {
+        Write-CPSLog "HP audio driver: $id already went on during Windows Setup, and every part of it is there" -Level 'OK'
+        return
+    }
     $work = Join-Path $env:TEMP "CPS-$id"
     if ( Test-Path -LiteralPath $work ) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
     $p = Start-Process -FilePath $exe -ArgumentList @( '/s', '/e', '/f', "`"$work`"" ) -PassThru -WindowStyle 'Hidden'
     if ( -not $p.WaitForExit( 600000 ) ) { try { $p.Kill() } catch { } }
+
+    # Fast method: just the drivers in it that are for this laptop. HP's own
+    # installer is a plain "pnputil" over all of them, for every model.
+    if ( $fast ) {
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        $r = Install-CPSMatchingDrivers -Folder $work
+        Write-CPSLog "HP audio driver: $id - $( $r.Matched ) of $( $r.Total ) drivers are for this laptop, $( $r.Added ) installed, $( $r.Already ) already there, $( $r.Failed ) failed ($( [int] $clock.Elapsed.TotalSeconds ) s)" -Level 'INFO'
+        if ( $r.Matched -gt 0 -and $r.Failed -eq 0 ) {
+            Write-CPSLog "HP audio driver: $id is on$( if ( $r.Restart ) { ' - restart needed' } )" -Level 'OK'
+            Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+            return
+        }
+        Write-CPSLog 'HP audio driver: using HP''s full installer instead' -Level 'INFO'
+    }
 
     # HP's own silent install command, from the SoftPaq's .cva file.
     $cmd = 'HPUP.exe'
@@ -412,6 +458,9 @@ function Install-CPSWindowsUpdateDrivers {
     [CmdletBinding()]
     param( [switch] $ListOnly )
 
+    # The fast method may have told Windows Update to leave drivers alone.
+    if ( -not $ListOnly -and ( Get-Command 'Resume-CPSDriverUpdates' -ErrorAction SilentlyContinue ) ) { $null = Resume-CPSDriverUpdates }
+
     Write-CPSLog 'Asking Windows Update for drivers for this laptop instead (can take a few minutes)...' -Level 'INFO'
     try {
         $session  = New-Object -ComObject 'Microsoft.Update.Session'
@@ -456,7 +505,7 @@ function Install-CPSWindowsUpdateDrivers {
 function Install-CPSHPDrivers {
     <#
         .SYNOPSIS
-        The "HP drivers" tick box, and menu option D. See the top of this file.
+        The HP half of the "HP and Lenovo drivers" tick box, and of menu option D. See the top of this file.
 
         .PARAMETER ListOnly
         Only work out what this laptop is missing and log it. Installs
@@ -492,7 +541,7 @@ function Install-CPSHPDrivers {
     $online = Test-CPSInternet -TimeoutSeconds $testTimeout
     if ( -not $online ) {
         Write-CPSLog 'No internet, and HP Image Assistant needs it to work out which drivers this model needs' -Level 'WARN'
-        Write-CPSLog '  connect the laptop to Wi-Fi, then run CPS MENU and tick only "HP drivers"' -Level 'INFO'
+        Write-CPSLog '  connect the laptop to Wi-Fi, then run CPS MENU and tick only "HP and Lenovo drivers"' -Level 'INFO'
         throw 'no internet - HP drivers not installed'
     }
 
@@ -541,6 +590,18 @@ function Install-CPSHPDrivers {
         Write-CPSLog 'The USB is not writable, so driver packs go on the laptop and will be downloaded again next time' -Level 'INFO'
     }
 
+    # Fast method: HPIA works from a copy on the laptop's own disk. It unpacks
+    # each pack next to where it was downloaded, which is slow on a USB stick.
+    $keepIn = $null
+    if ( $stickCache -and $cache -eq $stickCache -and -not $ListOnly -and
+         ( Get-Command 'Test-CPSFastDrivers' -ErrorAction SilentlyContinue ) -and ( Test-CPSFastDrivers ) ) {
+        $keepIn = $stickCache
+        $cache  = Join-Path $work 'SoftPaqs'
+        $clock  = [System.Diagnostics.Stopwatch]::StartNew()
+        $n = Copy-CPSNewFiles -From $keepIn -To $cache
+        Write-CPSLog "Fast drivers: copied $n saved file(s) to this laptop in $( [int] $clock.Elapsed.TotalSeconds ) seconds" -Level 'INFO'
+    }
+
     # --- 4. Run it -----------------------------------------------------------
     if ( -not $ListOnly ) { Invoke-CPSSoundSnapshot -Stage 'hp-before' }
     $hpiaArgs = @(
@@ -564,8 +625,14 @@ function Install-CPSHPDrivers {
     $p = Start-Process -FilePath $exe.FullName -ArgumentList $hpiaArgs -PassThru -WindowStyle 'Hidden'
     # Touch .Handle so ExitCode is still readable after the process ends.
     $null = $p.Handle
-    if ( -not $p.WaitForExit( $timeoutMinutes * 60 * 1000 ) ) {
-        try { $p.Kill() } catch { }
+    $finished = $p.WaitForExit( $timeoutMinutes * 60 * 1000 )
+    if ( -not $finished ) { try { $p.Kill() } catch { } }
+    if ( $keepIn ) {
+        $n = Copy-CPSNewFiles -From $cache -To $keepIn -Filter 'sp*.exe'
+        if ( $n -gt 0 ) { Write-CPSLog "Saved $n new driver pack(s) on the USB for the next build of this model" -Level 'INFO' }
+        Remove-Item -LiteralPath $cache -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if ( -not $finished ) {
         Write-CPSLog "HP Image Assistant was still running after $timeoutMinutes minutes and was stopped" -Level 'FAIL'
         Write-CPSLog "  its log is in $report" -Level 'INFO'
         Write-CPSDriverHealth
@@ -655,7 +722,7 @@ function Write-CPSHPIAReport {
 function Install-CPSHPCachedDrivers {
     <#
         .SYNOPSIS
-        The "HP drivers saved on this stick" tick box. Unpacks each SoftPaq
+        The HP half of the "Drivers saved on this stick" tick box. Unpacks each SoftPaq
         HPIA saved for this model and installs its drivers with pnputil.
         Only does anything when there is no internet (with internet, HPIA
         installs them a step later anyway).
@@ -688,6 +755,14 @@ function Install-CPSHPCachedDrivers {
         Write-CPSLog "No drivers saved on this stick for $( $hw.Model ) (platform $( $hw.PlatformId )) yet" -Level 'WARN'
         Write-CPSLog '  if Wi-Fi does not work: connect a network cable or a phone (USB tethering) for this build.' -Level 'INFO'
         Write-CPSLog '  HP Image Assistant then saves the drivers on the stick, and the next build of this model will not need it.' -Level 'INFO'
+        return
+    }
+
+    # Fast method: only the drivers for this laptop, and only if Windows Setup
+    # did not already put them on.
+    if ( ( Get-Command 'Test-CPSFastDrivers' -ErrorAction SilentlyContinue ) -and ( Test-CPSFastDrivers ) ) {
+        $r = Install-CPSSavedPackages -Hardware $hw -WorkDir ( Join-Path $env:ProgramData 'CPS\HPIA\Offline' )
+        Write-CPSLog "Saved drivers: $( $r.Added ) installed, $( $r.Already ) already there, $( $r.Failed ) failed" -Level $( if ( $r.Failed ) { 'WARN' } else { 'OK' } )
         return
     }
 
@@ -755,7 +830,7 @@ function Install-CPSHPCachedDrivers {
 # first boot, even on a model built for the first time.
 #
 # Menu option 3 fills it. For each HP model - those in the HPModels setting
-# (menu option 6, "HP laptops"), plus any model HPIA has already saved
+# (menu option 6, "Laptop models"), plus any model HPIA has already saved
 # drivers for on this stick - it reads
 # HP's own driver list for that model and downloads just the current
 # Wi-Fi and Ethernet drivers (tens of MB, not the 1.2 GB driver pack), into
@@ -992,7 +1067,31 @@ function Add-CPSHPModelToStick {
     try {
         if ( Set-CPSLocalSetting -SystemDir $systemDir -Key 'HPModels' -Value @( $list ) ) {
             $cfg.HPModels = @( $list )
-            Write-CPSLog "New HP model - added $( $Hardware.Model ) ($id) to this stick's HP laptops list. Run menu option 3 to fetch its Wi-Fi driver for Windows Setup." -Level 'INFO'
+            Write-CPSLog "New HP model - added $( $Hardware.Model ) ($id) to this stick's laptop models list. Run menu option 3 to fetch its Wi-Fi driver for Windows Setup." -Level 'INFO'
         }
     } catch { }
+}
+
+# ===========================================================================
+# WHICHEVER MAKE THIS IS
+# ===========================================================================
+# What the build's tick boxes and menu option D call.
+
+function Install-CPSLaptopDrivers {
+    <# The drivers this laptop's maker recommends. Returns @{ Code; Count }, or nothing if there was nothing to do. #>
+    param( [switch] $ListOnly )
+    $hw = Get-CPSHardwareInfo
+    if ( $hw.IsHP ) { return ( Install-CPSHPDrivers -ListOnly:$ListOnly ) }
+    if ( $hw.IsLenovo -and ( Get-Command 'Install-CPSLenovoDrivers' -ErrorAction SilentlyContinue ) ) { return ( Install-CPSLenovoDrivers -ListOnly:$ListOnly ) }
+    Write-CPSLog "Not an HP or a Lenovo ($( $hw.Manufacturer ) $( $hw.Model )) - Windows Update looks after its drivers" -Level 'SKIP'
+}
+
+
+function Install-CPSLaptopSavedDrivers {
+    <# The drivers saved on this stick, for a laptop that is not online yet. #>
+    param( [switch] $EvenIfOnline )
+    $hw = Get-CPSHardwareInfo
+    if ( $hw.IsHP ) { Install-CPSHPCachedDrivers -EvenIfOnline:$EvenIfOnline; return }
+    if ( $hw.IsLenovo -and ( Get-Command 'Install-CPSLenovoCachedDrivers' -ErrorAction SilentlyContinue ) ) { Install-CPSLenovoCachedDrivers -EvenIfOnline:$EvenIfOnline; return }
+    Write-CPSLog "Not an HP or a Lenovo ($( $hw.Manufacturer ) $( $hw.Model )) - nothing to do" -Level 'SKIP'
 }

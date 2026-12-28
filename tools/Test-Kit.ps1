@@ -27,6 +27,9 @@
          user and a hive file standing in for the Default profile, and the
          hive is unloaded afterwards. Needs administrator (GitHub's runners
          are); skipped otherwise.
+      9. Drivers: the HP and Lenovo model lists, reading a Lenovo package,
+         picking the drivers in a package that match a laptop, and holding
+         back Windows Update's drivers and letting them go again.
 
     Exit code 0 if everything passed, 1 if anything failed.
 #>
@@ -317,9 +320,9 @@ try {
         Fail 'answer file with no specialize pass did not get the stick Wi-Fi call'
     }
 
-    # Every stick script (Wi-Fi, then the apps needed before the first
-    # sign-in) is added once, in order, and an answer file that already has
-    # the Wi-Fi call only gets the missing one.
+    # Every stick script (Wi-Fi, the apps needed before the first sign-in,
+    # then the saved drivers) is added once, in order, and an answer file that already has
+    # the Wi-Fi call only gets the missing ones.
     $both = Add-CPSAnswerHooks $spec
     $bx2 = New-Object System.Xml.XmlDocument; $bx2.LoadXml( $both )
     $nsU = New-Object System.Xml.XmlNamespaceManager( $bx2.NameTable )
@@ -327,11 +330,11 @@ try {
     $paths = @( $bx2.SelectNodes( "//u:settings[@pass='specialize']//u:RunSynchronousCommand/u:Path", $nsU ) | ForEach-Object { $_.InnerText } )
     $fromWifi = Add-CPSAnswerHooks $hooked
     $longest = ( $CPSAnswerHooks | ForEach-Object { ( Get-CPSAnswerHookCommand -Script $_.Script ).Length } | Measure-Object -Maximum ).Maximum
-    if ( $paths.Count -eq 4 -and $paths[2] -like '*Add-CPSWifi.ps1*' -and $paths[3] -like '*Install-CPSEarlyApps.ps1*' -and
+    if ( $paths.Count -eq 5 -and $paths[2] -like '*Add-CPSWifi.ps1*' -and $paths[3] -like '*Install-CPSEarlyApps.ps1*' -and $paths[4] -like '*Install-CPSSetupDrivers.ps1*' -and
          ( Add-CPSAnswerHooks $both ) -ceq $both -and @( Get-CPSMissingAnswerHooks $both ).Count -eq 0 -and
-         @( Get-CPSMissingAnswerHooks $hooked ).Count -eq 1 -and $fromWifi.Contains( 'Install-CPSEarlyApps.ps1' ) -and
+         @( Get-CPSMissingAnswerHooks $hooked ).Count -eq 2 -and $fromWifi.Contains( 'Install-CPSEarlyApps.ps1' ) -and $fromWifi.Contains( 'Install-CPSSetupDrivers.ps1' ) -and
          $longest -le 259 ) {
-        Pass 'answer file gets the Wi-Fi and early-apps calls once each, in order'
+        Pass 'answer file gets the Wi-Fi, early-apps and saved-drivers calls once each, in order'
     } else {
         Fail "adding the stick's setup scripts to the answer file went wrong ($( $paths.Count ) commands)"
     }
@@ -670,6 +673,103 @@ if ( -not $isAdmin ) {
         else { Remove-ItemProperty -LiteralPath $adv -Name 'MMTaskbarEnabled' -Force -ErrorAction SilentlyContinue }
         Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
     }
+}
+
+# --- 9. Drivers ------------------------------------------------------------------
+$box = Join-Path ( [System.IO.Path]::GetTempPath() ) "cps-kit-drivers-$PID"
+try {
+    $sys = Join-Path $kit 'System'
+    . ( Join-Path $sys 'CPS-AppCatalog.ps1' )
+    . ( Join-Path $sys 'CPS-Download.ps1' )
+    . ( Join-Path $sys 'CPS-Tasks.ps1' )
+    . ( Join-Path $sys 'CPS-Drivers.ps1' )
+    [void] [System.IO.Directory]::CreateDirectory( $box )
+    $script:CPSLogFile = Join-Path $box 'test.log'
+    $script:CPSConsoleQuiet = $true
+
+    $need = @( 'Install-CPSLaptopDrivers', 'Install-CPSLaptopSavedDrivers', 'Install-CPSLenovoDrivers', 'Install-CPSMatchingDrivers' )
+    $gone = @( $need | Where-Object { -not ( Get-Command $_ -ErrorAction SilentlyContinue ) } )
+    if ( $gone.Count -eq 0 ) { Pass 'CPS-Drivers.ps1 loads the Lenovo and fast-drivers parts' } else { Fail "CPS-Drivers.ps1 did not load $( $gone -join ', ' )" }
+
+    $defaults = & ( Join-Path $sys 'CPS-Config.ps1' ) -DefaultsOnly
+    if ( $defaults.FastDrivers -eq $false -and $defaults.LenovoDrivers -eq $true ) { Pass 'fast drivers are off and Lenovo drivers on by default' } else { Fail 'FastDrivers must default to off and LenovoDrivers to on' }
+
+    # Model lists: written as tables or plain codes, tidied, no duplicates.
+    $lists = @{ HPModels = @( @{ Id = '8df7'; Name = 'ProBook' }, '8DF7', '21HM' ); LenovoModels = @( '21hm', @{ Id = '83A1'; Name = 'V15' }, 'toolong' ) }
+    $h = @( Get-CPSHPModelList -Config $lists | ForEach-Object { $_.Id } ) -join ','
+    $l = @( Get-CPSLenovoModelList -Config $lists | ForEach-Object { $_.Id } ) -join ','
+    if ( $h -eq '8DF7' -and $l -eq '21HM,83A1' ) { Pass 'HP and Lenovo model lists are read and tidied' } else { Fail "model lists came out as HP '$h', Lenovo '$l'" }
+
+    # A package made like HP's audio one: a driver for this laptop, one for
+    # another, an extension that creates a software device, the driver for
+    # that device, and one that only matches because of it.
+    $pk = Join-Path $box 'pkg'
+    [void] [System.IO.Directory]::CreateDirectory( $pk )
+    $infs = @{
+        'codec.inf'  = "[Version]`r`nDriverVer = 01/02/2026, 6.0.1.2`r`n[Models.NTamd64]`r`n%Dev% = Install, HDAUDIO\FUNC_01&VEN_10EC&DEV_0236&SUBSYS_103C8DEC ; a comment, PCI\VEN_FFFF`r`n[Strings]`r`nDev = `"Codec; with, punctuation`"`r`n"
+        'other.inf'  = "[Version]`r`nDriverVer=01/02/2026,1.0.0.0`r`n[Models.NTamd64]`r`n%Dev% = Install, HDAUDIO\FUNC_01&VEN_10EC&DEV_0236&SUBSYS_103C8DEC1`r`n[Strings]`r`nDev=`"Other`"`r`n"
+        'ext.inf'    = "[Version]`r`nClass=Extension`r`nDriverVer=%Ver%`r`n[M.NTamd64]`r`n%Dev%=I,%HwId%`r`n[C]`r`nComponentIDs = VEN_10EC&AID_0001`r`n[Strings]`r`nDev=`"Ext`"`r`nHwId=`"PCI\VEN_1022&DEV_15E2`"`r`nVer=`"03/04/2026,2.0.0.0`"`r`n"
+        'apo.inf'    = "[Version]`r`nDriverVer=01/02/2026,3.0.0.0`r`n[M.NTamd64]`r`n%Dev%=I,SWC\VEN_10EC&AID_0001`r`n[C]`r`nComponentIDs=VEN_10EC&HID_0002`r`n[Strings]`r`nDev=`"Apo`"`r`n"
+        'svc.inf'    = "[Version]`r`nDriverVer=01/02/2026,4.0.0.0`r`n[M.NTamd64]`r`n%Dev%=I,SWC\ven_10ec&hid_0002`r`n[Strings]`r`nDev=`"Svc`"`r`n"
+        'intel.inf'  = "[Version]`r`nDriverVer=01/02/2026,5.0.0.0`r`n[M.NTamd64]`r`n%Dev%=I,PCI\VEN_8086&DEV_51C8`r`n[Strings]`r`nDev=`"Intel`"`r`n"
+    }
+    foreach ( $k in $infs.Keys ) {
+        # Drivers come in both encodings.
+        $enc = $( if ( $k -eq 'ext.inf' ) { [System.Text.Encoding]::Unicode } else { [System.Text.Encoding]::ASCII } )
+        [System.IO.File]::WriteAllText( ( Join-Path $pk $k ), $infs[$k], $enc )
+    }
+    $read = @( Get-ChildItem -LiteralPath $pk -Filter '*.inf' | Sort-Object Name | ForEach-Object { Read-CPSInf -Path $_.FullName } )
+    $devs = @( 'HDAUDIO\FUNC_01&VEN_10EC&DEV_0236&SUBSYS_103C8DEC', 'PCI\VEN_1022&DEV_15E2', 'PCI\VEN_FFFF' )
+    $got  = @( Select-CPSMatchingInf -Infs $read -DeviceIds $devs | ForEach-Object { $_.Name } )
+    if ( ( $got -join ',' ) -eq 'codec.inf,ext.inf,apo.inf,svc.inf' ) { Pass 'only the drivers for this laptop are picked from a package, with the ones they bring with them' }
+    else { Fail "picking drivers from a package gave: $( $got -join ',' )" }
+    $v = @( $read | Where-Object { $_.Name -in @( 'codec.inf', 'ext.inf' ) } | ForEach-Object { $_.DriverVer } ) -join ' '
+    if ( $v -eq '01/02/2026,6.0.1.2 03/04/2026,2.0.0.0' ) { Pass 'driver versions are read from .inf files' } else { Fail "driver versions came out as '$v'" }
+    if ( @( Select-CPSMatchingInf -Infs $read -DeviceIds @( 'USB\VID_0000' ) ).Count -eq 0 ) { Pass 'a package with nothing for this laptop installs nothing' } else { Fail 'drivers were picked for a laptop that has none of the devices' }
+    if ( ( Get-CPSDeviceIdSet ).Count -gt 10 ) { Pass "this computer's device IDs can be read from the registry" } else { Fail 'reading device IDs from the registry found almost nothing' }
+
+    # Windows Update's drivers held back and let go, tried under HKCU.
+    $realRoot = $script:CPSDriverHoldRoot
+    $script:CPSDriverHoldRoot = 'HKCU:\Software\CPSKitTest'
+    try {
+        $wu = "$script:CPSDriverHoldRoot\Policies\Microsoft\Windows\WindowsUpdate"
+        $ds = "$script:CPSDriverHoldRoot\Microsoft\Windows\CurrentVersion\DriverSearching"
+        $before = Resume-CPSDriverUpdates
+        Suspend-CPSDriverUpdates
+        Set-ItemProperty -LiteralPath $wu -Name 'SetAutoRestartDeadline' -Type 'DWord' -Value 0
+        $on = ( Test-CPSDriverUpdatesHeld ) -and ( Get-ItemProperty -LiteralPath $wu ).ExcludeWUDriversInQualityUpdate -eq 1 -and ( Get-ItemProperty -LiteralPath $ds ).SearchOrderConfig -eq 0
+        $undone = Resume-CPSDriverUpdates
+        $wuAfter = Get-ItemProperty -LiteralPath $wu
+        $off = -not ( Test-CPSDriverUpdatesHeld ) -and $null -eq $wuAfter.ExcludeWUDriversInQualityUpdate -and $wuAfter.SetAutoRestartDeadline -eq 0 -and ( Get-ItemProperty -LiteralPath $ds ).SearchOrderConfig -eq 1
+        if ( -not $before -and $on -and $undone -and $off ) { Pass 'Windows Update drivers are held back and let go again, leaving other settings alone' }
+        else { Fail "holding back Windows Update drivers went wrong (before $before, on $on, undone $undone, off $off)" }
+    } finally {
+        $script:CPSDriverHoldRoot = $realRoot
+        Remove-Item -LiteralPath 'HKCU:\Software\CPSKitTest' -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    # A Lenovo package description, cut down from a real one.
+    $lx = Join-Path $box 'nzawl15w_2_.xml'
+    [System.IO.File]::WriteAllText( $lx, '<?xml version="1.0" encoding="utf-8"?><Package name="WLAN_NZAWL" id="nzawl15w" version="24.70.0.3"><Title default="EN"><Desc id="EN">Intel AX211 WLAN Driver</Desc></Title><PackageType type="2" /><Files><Installer><File><Name>nzawl15w.exe</Name><CRC>AB12</CRC><Size>16970528</Size></File></Installer></Files></Package>' )
+    $lp = Read-CPSLenovoPackage -Path $lx
+    if ( $lp.Id -eq 'nzawl15w' -and $lp.IsDriver -and $lp.File -eq 'nzawl15w.exe' -and $lp.Sha256 -eq 'AB12' -and $lp.Size -eq 16970528 -and $lp.Title -eq 'Intel AX211 WLAN Driver' ) { Pass 'a Lenovo driver package is read' } else { Fail 'reading a Lenovo driver package went wrong' }
+
+    # Packages kept on the stick: only the package's own files, and a new
+    # version replaces the old one.
+    $from = Join-Path $box 'dl'; $to = Join-Path $box 'stick'
+    foreach ( $d in @( "$from\new1", "$to\old1", "$to\else1" ) ) { [void] [System.IO.Directory]::CreateDirectory( $d ) }
+    'exe' | Set-Content -LiteralPath "$from\new1\new1.exe"
+    'inf' | Set-Content -LiteralPath "$from\new1\unpacked.inf"
+    'WLAN'  | Set-Content -LiteralPath "$to\old1\cps-package.txt"
+    'AUDIO' | Set-Content -LiteralPath "$to\else1\cps-package.txt"
+    $n = Save-CPSLenovoPackagesToStick -From $from -To $to -Updates @( [pscustomobject] @{ ID = 'new1'; Name = 'WLAN'; Files = @( 'new1.exe' ) } )
+    if ( $n -eq 1 -and ( Test-Path "$to\new1\new1.exe" ) -and -not ( Test-Path "$to\new1\unpacked.inf" ) -and -not ( Test-Path "$to\old1" ) -and ( Test-Path "$to\else1" ) ) { Pass 'Lenovo packages are kept on the stick, newest version only' }
+    else { Fail 'keeping Lenovo packages on the stick went wrong' }
+} catch {
+    Fail "driver tests crashed: $( $_.Exception.Message ) at $( $_.InvocationInfo.PositionMessage )"
+} finally {
+    $script:CPSConsoleQuiet = $false
+    Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host ''

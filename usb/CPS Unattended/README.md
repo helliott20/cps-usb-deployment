@@ -13,7 +13,7 @@ That's the only file you need. Everything runs from there:
     1   Set up this laptop
     2   Prepare this laptop to go back
     R   Reset a CPS laptop for the next job
-    D   Check the drivers on an HP laptop
+    D   Check the drivers on an HP or Lenovo laptop
 
   IN THE OFFICE
     3   Download the latest installers
@@ -39,7 +39,7 @@ It shows you the folder it's running from, which version of the scripts the stic
 | **A hire laptop arrives** | Plug USB in, Menu → **1**. |
 | **A hire laptop leaves** | Menu → **2**. Copy recordings off first. |
 | **A CPS laptop is back from a job** | Menu → **R**. Copy recordings off first. |
-| **An HP laptop's sound or another device is playing up** | Menu → **D**. Needs internet. |
+| **An HP or Lenovo laptop's sound or another device is playing up** | Menu → **D**. Needs internet. |
 
 ### The one rule
 
@@ -83,6 +83,8 @@ To change settings, use **`CPS MENU.cmd` option 6**. To look inside, turn on **V
 | `CPS-Download.ps1` | Shared download logic (version resolution, evergreen URLs). |
 | `CPS-Tasks.ps1` | Power settings, OBS config, wallpaper, accounts, firewall, AI, default apps. |
 | `CPS-Drivers.ps1` | HP drivers via HP Image Assistant, with a Windows Update fallback. |
+| `CPS-Lenovo.ps1`, `Invoke-CPSLenovoUpdate.ps1` | The same for Lenovo, via Lenovo's own Lenovo.Client.Update. |
+| `CPS-FastDrivers.ps1`, `Install-CPSSetupDrivers.ps1` | The fast drivers test method (off by default). |
 | `Check-CPSDrivers.ps1` | Checks and updates an already set up HP laptop's drivers (option D). |
 | `Handback-CPS.ps1` | The clean-up logic for hire laptops going back (option 2). |
 | `Reset-CPSLaptop.ps1` | Resets a CPS laptop for the next job (option R). |
@@ -344,15 +346,15 @@ Each stick carries its own list of Wi-Fi networks, set in **`CPS MENU.cmd` optio
 - The answer file's own `CPS Wi-Fi Network` still works as before. If the same name is on the stick's list it simply replaces it.
 - Security: **WPA2 / WPA3** suits almost every network, including mixed WPA2/WPA3 routers. Pick **WPA3 only** for a WPA3-only network, or **Open** for one with no password.
 
-### HP laptops and drivers
+### HP and Lenovo laptops and drivers
 
-**Wi-Fi first.** A fresh Windows install on the ProBooks has no Wi-Fi driver. HP Image Assistant saves every driver it downloads on the stick (`Software\HP\SoftPaqs\<model>\`), so the very first setting, **HP drivers saved on this stick (incl. Wi-Fi)**, installs those when a build starts with no internet, and the Wi-Fi step after it can then connect. **The first build of each model has nothing saved yet**, so give that one a network cable or a phone's USB tethering. Every build after that, from this stick and its copies, gets Wi-Fi by itself.
+**Wi-Fi first.** A fresh Windows install on the ProBooks has no Wi-Fi driver. HP Image Assistant saves every driver it downloads on the stick (`Software\HP\SoftPaqs\<model>\`), so the very first setting, **Drivers saved on this stick (incl. Wi-Fi)**, installs those when a build starts with no internet, and the Wi-Fi step after it can then connect. **The first build of each model has nothing saved yet**, so give that one a network cable or a phone's USB tethering. Every build after that, from this stick and its copies, gets Wi-Fi by itself.
 
-**Wi-Fi driver in Windows Setup.** Menu option 3 also puts each known HP model's Wi-Fi and network drivers in `$WinPEDriver$` at the stick's root, downloaded from HP's own list for that model, so Windows Setup installs them itself. The models are in the settings window (option 6), **HP laptops** tab: **Add...** to type in HP's 4-character model code (e.g. `8DF7`, shown as "platform" in a build log), **Add this laptop** when you are on the laptop, **Remove** to drop one. A build adds a new HP model by itself the first time it runs on one; run option 3 afterwards to fetch its drivers.
+**Wi-Fi driver in Windows Setup.** Menu option 3 also puts each known HP model's Wi-Fi and network drivers in `$WinPEDriver$` at the stick's root, downloaded from HP's own list for that model, so Windows Setup installs them itself. The models are in the settings window (option 6), **Laptop models** tab: **Add HP...** to type in HP's 4-character model code (e.g. `8DF7`, shown as "platform" in a build log), **Add this laptop** when you are on the laptop, **Remove** to drop one. A build adds a new HP model by itself the first time it runs on one; run option 3 afterwards to fetch its drivers.
 
-On an HP, the **HP drivers (HP Image Assistant)** setting (straight after Wi-Fi), runs HP's own driver tool silently and installs the drivers HP recommend for that exact model. It does nothing on any other make. It exists because a plain Windows install on some HP models gets sound that only works after you open the Windows Sound dialog; HP's audio drivers fix that.
+On an HP, the **HP and Lenovo drivers** setting (straight after Wi-Fi), runs HP's own driver tool silently and installs the drivers HP recommend for that exact model. On a Lenovo it runs Lenovo's (below); on any other make it does nothing. It exists because a plain Windows install on some HP models gets sound that only works after you open the Windows Sound dialog; HP's audio drivers fix that.
 
-- **It needs internet**, unlike the rest of the build: which drivers a laptop needs depends on its exact hardware. Without internet it is skipped and shows as failed in the summary. Add the network to the stick (option 6), then open the menu, untick everything except "Wi-Fi networks from this stick" and "HP drivers" and run it again. On a laptop that is already set up, use **menu option D** instead.
+- **It needs internet**, unlike the rest of the build: which drivers a laptop needs depends on its exact hardware. Without internet it is skipped and shows as failed in the summary. Add the network to the stick (option 6), then open the menu, untick everything except "Wi-Fi networks from this stick" and "HP and Lenovo drivers" and run it again. On a laptop that is already set up, use **menu option D** instead.
 - **Menu option D** checks the drivers on a laptop that is already set up: it lists anything missing or out of date, then asks before installing. Use it when a laptop comes back with sound trouble, or after a big Windows update. Its log is `C:\CPS\Logs\Drivers_<date>.log`.
 - **Drivers only.** No BIOS, firmware or HP software. Change `HPDriversCategory` if you ever want more.
 - **Driver packs are kept on the stick** in `Software\HP\SoftPaqs\<model id>\`, so the second build of the same model is quicker. Menu option 3 keeps the tool itself (`Software\HP\HPIA\`) up to date.
@@ -360,6 +362,16 @@ On an HP, the **HP drivers (HP Image Assistant)** setting (straight after Wi-Fi)
 - Off by default for sub-hires. Turn it off everywhere with `HPDrivers = $false`.
 
 The log lists every driver it installed, any device still without a working driver, and the sound drivers with their versions. HP Image Assistant's own report is in `C:\CPS\Logs\HPIA_<date>\`.
+
+**Lenovo laptops** get the same treatment from Lenovo's own driver tool, [Lenovo.Client.Update](https://docs.lenovocdrt.com/guides/lcu/):
+
+- Same tick box, same menu option D, same need for internet. Drivers only: BIOS, firmware, Lenovo's apps and anything that restarts the laptop by itself are left alone, and listed in the log.
+- Packages are kept in `Software\Lenovo\Packages\<machine type>\` for the next build, and used by themselves when a build starts with no internet. Option 3 keeps the tool on the stick (`Software\Lenovo\`).
+- **Models** go by Lenovo's "machine type", the first four characters of the model number on the label underneath (`21HM` in `21HMCTO1WW`). Add them on the **Laptop models** tab with **Add Lenovo...** or **Add this laptop**, then run option 3 to put their Wi-Fi drivers in `$WinPEDriver$`. A build adds a new model by itself.
+- A Lenovo that Lenovo have no list for gets its drivers from Windows Update.
+- Turn it off with `LenovoDrivers = $false`. Lenovo's log is `C:\CPS\Logs\Lenovo_<date>.log`.
+
+**Fast drivers (test, off by default).** Option 6, **Builds and updates** tab. From the second build of a model, Windows Setup itself installs the drivers saved on the stick, but only the ones for that laptop, and Windows Update is kept from installing its own drivers until the build has finished. The normal driver step still runs afterwards, skips what is already right and fixes anything that is not. The first build of a model is a normal one. Log: `C:\CPS\Logs\CPS-SetupDrivers.log`. To go back, untick it.
 
 ### d&b ArrayCalc
 

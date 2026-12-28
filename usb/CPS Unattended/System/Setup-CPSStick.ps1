@@ -280,6 +280,8 @@ function Show-CPSSettingsWindow {
     $startWifiText = ConvertTo-CPSLiteral -Value ( ConvertTo-CPSWifiSetting $startNetworks )
     $startModels   = @( Get-CPSHPModelList -Config $config )
     $startModelsText = ConvertTo-CPSLiteral -Value @( $startModels )
+    $startLenovo     = @( Get-CPSLenovoModelList -Config $config )
+    $startLenovoText = ConvertTo-CPSLiteral -Value @( $startLenovo )
 
     $form = New-Object System.Windows.Forms.Form
     $form.Text            = 'CPS stick settings'
@@ -393,13 +395,13 @@ function Show-CPSSettingsWindow {
     $wifiNote.ForeColor = [System.Drawing.Color]::DimGray
     $tabWifi.Controls.Add( $wifiNote )
 
-    # --- HP laptops ------------------------------------------------------------
+    # --- Laptop models ----------------------------------------------------------
     $tabHp = New-Object System.Windows.Forms.TabPage
-    $tabHp.Text = 'HP laptops'
+    $tabHp.Text = 'Laptop models'
     $tabHp.BackColor = [System.Drawing.Color]::White
     $tabs.TabPages.Add( $tabHp )
 
-    $tabHp.Controls.Add( ( New-CPSControl 'Label' 10 10 580 36 'The HP models CPS uses. Menu option 3 puts each one''s Wi-Fi driver on this stick so Windows Setup has Wi-Fi straight away.' ) )
+    $tabHp.Controls.Add( ( New-CPSControl 'Label' 10 10 580 36 'The HP and Lenovo models CPS uses. Menu option 3 puts each one''s Wi-Fi driver on this stick so Windows Setup has Wi-Fi straight away.' ) )
 
     $hpList = New-CPSControl 'ListView' 10 50 470 250
     $hpList.View          = 'Details'
@@ -407,39 +409,50 @@ function Show-CPSSettingsWindow {
     $hpList.HideSelection = $false
     $hpList.MultiSelect   = $false
     [void] $hpList.Columns.Add( 'Model code', 90 )
-    [void] $hpList.Columns.Add( 'Name', 355 )
+    [void] $hpList.Columns.Add( 'Make', 70 )
+    [void] $hpList.Columns.Add( 'Name', 285 )
     $tabHp.Controls.Add( $hpList )
 
     $addModel = {
-        param( [string] $id, [string] $name )
+        param( [string] $make, [string] $id, [string] $name )
         $id = $id.Trim().ToUpperInvariant()
         foreach ( $i in $hpList.Items ) {
-            if ( $i.Text -eq $id ) { $i.Selected = $true; $i.EnsureVisible(); return $false }
+            if ( $i.Text -eq $id -and $i.SubItems[1].Text -eq $make ) { $i.Selected = $true; $i.EnsureVisible(); return $false }
         }
         $item = New-Object System.Windows.Forms.ListViewItem( $id )
+        [void] $item.SubItems.Add( $make )
         [void] $item.SubItems.Add( $name.Trim() )
         [void] $hpList.Items.Add( $item )
         $item.Selected = $true
         $item.EnsureVisible()
         return $true
     }
-    foreach ( $m in $startModels ) { $null = & $addModel $m.Id $m.Name }
+    foreach ( $m in $startModels ) { $null = & $addModel 'HP' $m.Id $m.Name }
+    foreach ( $m in $startLenovo ) { $null = & $addModel 'Lenovo' $m.Id $m.Name }
 
     $btnHpThis = New-CPSControl 'Button' 490 50 100 42 'Add this laptop'
-    $btnHpAdd  = New-CPSControl 'Button' 490 98 100 28 'Add...'
-    $btnHpDel  = New-CPSControl 'Button' 490 132 100 28 'Remove'
-    foreach ( $b in $btnHpThis, $btnHpAdd, $btnHpDel ) { $tabHp.Controls.Add( $b ) }
+    $btnHpAdd  = New-CPSControl 'Button' 490 98 100 28 'Add HP...'
+    $btnLnAdd  = New-CPSControl 'Button' 490 132 100 28 'Add Lenovo...'
+    $btnHpDel  = New-CPSControl 'Button' 490 166 100 28 'Remove'
+    foreach ( $b in $btnHpThis, $btnHpAdd, $btnLnAdd, $btnHpDel ) { $tabHp.Controls.Add( $b ) }
 
     $btnHpThis.Add_Click( {
         $maker = ''; $model = ''; $board = ''
         try { $cs = Get-CimInstance -ClassName 'Win32_ComputerSystem' -ErrorAction Stop; $maker = "$( $cs.Manufacturer )".Trim(); $model = "$( $cs.Model )".Trim() } catch { }
         try { $board = "$( ( Get-CimInstance -ClassName 'Win32_BaseBoard' -ErrorAction Stop ).Product )".Trim() } catch { }
-        if ( $maker -notmatch '^(HP|Hewlett[- ]Packard)' -or $board -notmatch '^[0-9A-Fa-f]{4}$' ) {
-            [void] [System.Windows.Forms.MessageBox]::Show( $form, "This computer is not an HP laptop ($maker $model), so there is nothing to add.", 'HP laptops', 'OK', 'Information' )
+        $make = ''; $code = ''
+        if ( $maker -match '^(HP|Hewlett[- ]Packard)' -and $board -match '^[0-9A-Fa-f]{4}$' ) {
+            $make = 'HP'; $code = $board
+        } elseif ( $maker -match '^Lenovo' -and $model -match '^([0-9A-Za-z]{4})' ) {
+            $make = 'Lenovo'; $code = $Matches[1]
+            # Lenovo keep the name people know it by somewhere else.
+            try { $friendly = "$( ( Get-CimInstance -ClassName 'Win32_ComputerSystemProduct' -ErrorAction Stop ).Version )".Trim(); if ( $friendly ) { $model = $friendly } } catch { }
+        } else {
+            [void] [System.Windows.Forms.MessageBox]::Show( $form, "This computer is not an HP or Lenovo laptop ($maker $model), so there is nothing to add.", 'Laptop models', 'OK', 'Information' )
             return
         }
-        if ( -not ( & $addModel $board $model ) ) {
-            [void] [System.Windows.Forms.MessageBox]::Show( $form, "$model ($( $board.ToUpperInvariant() )) is already in the list.", 'HP laptops', 'OK', 'Information' )
+        if ( -not ( & $addModel $make $code $model ) ) {
+            [void] [System.Windows.Forms.MessageBox]::Show( $form, "$model ($( $code.ToUpperInvariant() )) is already in the list.", 'Laptop models', 'OK', 'Information' )
         }
     } )
     $btnHpAdd.Add_Click( {
@@ -449,20 +462,34 @@ function Show-CPSSettingsWindow {
             'Add an HP model', '' )
         if ( -not $id ) { return }
         if ( $id.Trim() -notmatch '^[0-9A-Fa-f]{4}$' ) {
-            [void] [System.Windows.Forms.MessageBox]::Show( $form, 'A model code is exactly 4 letters and numbers, like 8DF7.', 'HP laptops', 'OK', 'Warning' )
+            [void] [System.Windows.Forms.MessageBox]::Show( $form, 'A model code is exactly 4 letters and numbers, like 8DF7.', 'Laptop models', 'OK', 'Warning' )
             return
         }
         $name = [Microsoft.VisualBasic.Interaction]::InputBox( 'A name to recognise it by (optional), e.g. HP ProBook 4 G1ah 14', 'Add an HP model', '' )
-        $null = & $addModel $id $name
+        $null = & $addModel 'HP' $id $name
+    } )
+    $btnLnAdd.Add_Click( {
+        Add-Type -AssemblyName 'Microsoft.VisualBasic'
+        $id = [Microsoft.VisualBasic.Interaction]::InputBox(
+            "Lenovo's machine type, e.g. 21HM: the first 4 characters of the model number on the label underneath (MTM 21HMCTO1WW).`r`n`r`nPasting the whole model number is fine. On the laptop itself, use Add this laptop instead.",
+            'Add a Lenovo model', '' )
+        if ( -not $id ) { return }
+        if ( $id.Trim() -notmatch '^([0-9A-Za-z]{4})([0-9A-Za-z]{6})?$' ) {
+            [void] [System.Windows.Forms.MessageBox]::Show( $form, 'A machine type is 4 letters and numbers, like 21HM.', 'Laptop models', 'OK', 'Warning' )
+            return
+        }
+        $id = $Matches[1]
+        $name = [Microsoft.VisualBasic.Interaction]::InputBox( 'A name to recognise it by (optional), e.g. ThinkPad X1 Carbon Gen 11', 'Add a Lenovo model', '' )
+        $null = & $addModel 'Lenovo' $id $name
     } )
     $btnHpDel.Add_Click( {
         if ( $hpList.SelectedItems.Count -eq 0 ) { return }
         $item = $hpList.SelectedItems[0]
-        $answer = [System.Windows.Forms.MessageBox]::Show( $form, "Remove $( $item.Text ) $( $item.SubItems[1].Text ) from the list?", 'HP laptops', 'YesNo', 'Question' )
+        $answer = [System.Windows.Forms.MessageBox]::Show( $form, "Remove $( $item.SubItems[1].Text ) $( $item.Text ) $( $item.SubItems[2].Text ) from the list?", 'Laptop models', 'YesNo', 'Question' )
         if ( $answer -eq 'Yes' ) { $hpList.Items.Remove( $item ) }
     } )
 
-    $hpNote = New-CPSControl 'LinkLabel' 10 308 580 60 ( 'A build adds a new model here by itself the first time it runs HP Image Assistant on one, ' +
+    $hpNote = New-CPSControl 'LinkLabel' 10 308 580 60 ( 'A build adds a new model here by itself the first time it installs the drivers on one, ' +
         'so you only need this to get a model ready before its first build. Each model is a few tens of MB on the stick.' )
     $hpNote.LinkArea = New-Object System.Windows.Forms.LinkArea( 0, 0 )
     $hpNote.ForeColor = [System.Drawing.Color]::DimGray
@@ -527,12 +554,23 @@ function Show-CPSSettingsWindow {
     $hp.Checked = [bool] $config.HPDrivers
     $tabBuild.Controls.Add( $hp )
 
-    $topUp = New-CPSControl 'CheckBox' 10 114 580 20 'Let builds download software that is missing from the stick (normally off)'
+    $lenovo = New-CPSControl 'CheckBox' 10 110 580 20 'Install Lenovo drivers with Lenovo''s own tool on Lenovo laptops (needs internet)'
+    $lenovo.Checked = [bool] $config.LenovoDrivers
+    $tabBuild.Controls.Add( $lenovo )
+
+    $fast = New-CPSControl 'CheckBox' 10 136 580 20 'TEST: fast drivers - Windows Setup installs the drivers saved on this stick'
+    $fast.Checked = [bool] $config.FastDrivers
+    $tabBuild.Controls.Add( $fast )
+    $fastNote = New-CPSControl 'Label' 28 158 550 34 'From the second build of a model. The normal driver step still runs and fixes anything missing. Being tested: leave off on sticks for staff.'
+    $fastNote.ForeColor = [System.Drawing.Color]::DimGray
+    $tabBuild.Controls.Add( $fastNote )
+
+    $topUp = New-CPSControl 'CheckBox' 10 202 580 20 'Let builds download software that is missing from the stick (normally off)'
     $topUp.Checked = [bool] $config.OnlineTopUp
     $tabBuild.Controls.Add( $topUp )
 
-    $tabBuild.Controls.Add( ( New-CPSControl 'Label' 10 158 200 20 'Script updates (menu 3 and 8):' ) )
-    $channel = New-CPSControl 'ComboBox' 210 155 300 24
+    $tabBuild.Controls.Add( ( New-CPSControl 'Label' 10 242 200 20 'Script updates (menu 3 and 8):' ) )
+    $channel = New-CPSControl 'ComboBox' 210 239 300 24
     $channel.DropDownStyle = 'DropDownList'
     [void] $channel.Items.Add( 'Released versions (normal)' )
     [void] $channel.Items.Add( 'Latest test version (main branch)' )
@@ -574,6 +612,8 @@ function Show-CPSSettingsWindow {
         if ( $zeroTouch.Checked -ne [bool] $config.ZeroTouch )           { $changes['ZeroTouch'] = $zeroTouch.Checked }
         if ( [int] $timeout.Value -ne [int] $config.PickerTimeoutSeconds ) { $changes['PickerTimeoutSeconds'] = [int] $timeout.Value }
         if ( $hp.Checked -ne [bool] $config.HPDrivers )                  { $changes['HPDrivers'] = $hp.Checked }
+        if ( $lenovo.Checked -ne [bool] $config.LenovoDrivers )          { $changes['LenovoDrivers'] = $lenovo.Checked }
+        if ( $fast.Checked -ne [bool] $config.FastDrivers )              { $changes['FastDrivers'] = $fast.Checked }
         if ( $topUp.Checked -ne [bool] $config.OnlineTopUp )             { $changes['OnlineTopUp'] = $topUp.Checked }
         $newChannel = $( if ( $channel.SelectedIndex -eq 1 ) { 'main' } else { 'release' } )
         if ( $newChannel -ne [string] $config.UpdateChannel )            { $changes['UpdateChannel'] = $newChannel }
@@ -586,8 +626,10 @@ function Show-CPSSettingsWindow {
         $wifi = ConvertTo-CPSWifiSetting $nets
         if ( ( ConvertTo-CPSLiteral -Value $wifi ) -cne $startWifiText ) { $changes['WifiNetworks'] = $wifi }
 
-        $models = @( foreach ( $i in $hpList.Items ) { [ordered] @{ Id = $i.Text; Name = $i.SubItems[1].Text } } )
+        $models = @( foreach ( $i in $hpList.Items ) { if ( $i.SubItems[1].Text -eq 'HP' ) { [ordered] @{ Id = $i.Text; Name = $i.SubItems[2].Text } } } )
         if ( ( ConvertTo-CPSLiteral -Value @( $models ) ) -cne $startModelsText ) { $changes['HPModels'] = @( $models ) }
+        $lnModels = @( foreach ( $i in $hpList.Items ) { if ( $i.SubItems[1].Text -eq 'Lenovo' ) { [ordered] @{ Id = $i.Text; Name = $i.SubItems[2].Text } } } )
+        if ( ( ConvertTo-CPSLiteral -Value @( $lnModels ) ) -cne $startLenovoText ) { $changes['LenovoModels'] = @( $lnModels ) }
 
         $failed = @()
         foreach ( $key in $changes.Keys ) {
