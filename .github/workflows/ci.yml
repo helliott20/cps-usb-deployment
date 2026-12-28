@@ -28,6 +28,9 @@ jobs:
           $w = "$env:RUNNER_TEMP\ln"; $script:LenovoDir = "$w\Lenovo"
           function Get-CPSStickRoot { "$env:RUNNER_TEMP\ln\stick\" }
           Update-CPSWinPELenovoDrivers | ForEach-Object { "$( $_.Level ) $( $_.Name ): $( $_.Result )" }
+          mkdir "$w\stick\`$WinPEDriver`$\Lenovo\old1" | Out-Null
+          Update-CPSWinPELenovoDrivers -Force | ForEach-Object { "$( $_.Level ) $( $_.Name ): $( $_.Result )" }
+          Get-ChildItem "$w\stick\`$WinPEDriver`$\Lenovo" -Name
           Get-ChildItem "$w\stick" -Recurse -Filter *.inf | ForEach-Object FullName
           "MB: $( ( Get-ChildItem "$w\stick" -Recurse -File | Measure-Object Length -Sum ).Sum / 1MB )"
           $null = Update-CPSLenovoToolOnStick

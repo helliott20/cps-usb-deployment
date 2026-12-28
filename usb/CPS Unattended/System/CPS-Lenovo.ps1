@@ -215,11 +215,16 @@ function Update-CPSWinPELenovoDrivers {
         return @( @{ Name = 'Lenovo Wi-Fi drivers for setup'; Result = 'skipped - the kit is not at the top of a USB stick'; Level = 'SKIP' } )
     }
 
-    $out = @()
+    # One folder for all of them: models share packages (both E590 types use
+    # the same ones), and Windows Setup should not load the same driver twice.
+    $out = @(); $keep = @(); $got = @(); $allRead = $true
+    $dir = Join-Path $root '$WinPEDriver$\Lenovo'
+    [void] [System.IO.Directory]::CreateDirectory( $dir )
     foreach ( $m in $models ) {
         $label = "Wi-Fi drivers for setup (Lenovo $m)"
         try { $list = Get-CPSLenovoCatalog -Type $m } catch {
             $out += @{ Name = $label; Result = "could not read Lenovo's list - $( $_.Exception.Message )"; Level = 'WARN' }
+            $allRead = $false
             continue
         }
         if ( $null -eq $list ) {
@@ -227,9 +232,7 @@ function Update-CPSWinPELenovoDrivers {
             continue
         }
 
-        $dir = Join-Path $root "`$WinPEDriver`$\Lenovo $m"
-        [void] [System.IO.Directory]::CreateDirectory( $dir )
-        $names = @(); $keep = @(); $failed = @(); $fetched = 0
+        $names = @(); $failed = @(); $fetched = 0
         foreach ( $e in @( $list | Where-Object { $_.Category -match 'Networking.*(Wireless LAN|LAN Ethernet)' } ) ) {
             $tmpXml = Join-Path $env:TEMP ( Split-Path -Leaf $e.Url )
             $tmpExe = $null
@@ -241,7 +244,7 @@ function Update-CPSWinPELenovoDrivers {
                 $names += $pkg.Title
                 $keep  += $pkg.Id
                 $dest   = Join-Path $dir $pkg.Id
-                if ( -not $Force -and ( Test-Path -LiteralPath ( Join-Path $dest 'cps-done.txt' ) ) ) { continue }
+                if ( ( -not $Force -or $got -contains $pkg.Id ) -and ( Test-Path -LiteralPath ( Join-Path $dest 'cps-done.txt' ) ) ) { continue }
 
                 $tmpExe = Join-Path $env:TEMP $pkg.File
                 $r = Save-CPSDownload -Url ( $e.Url.Substring( 0, $e.Url.LastIndexOf( '/' ) + 1 ) + $pkg.File ) -Destination $tmpExe -DisplayName $pkg.Title
@@ -256,6 +259,7 @@ function Update-CPSWinPELenovoDrivers {
                 }
                 "$( $pkg.Title ) - $( Get-Date -Format 'yyyy-MM-dd' )" | Set-Content -LiteralPath ( Join-Path $dest 'cps-done.txt' ) -Encoding 'UTF8'
                 $fetched++
+                $got += $pkg.Id
             } catch {
                 $failed += "$( Split-Path -Leaf $e.Url ) ($( $_.Exception.Message ))"
             } finally {
@@ -265,14 +269,17 @@ function Update-CPSWinPELenovoDrivers {
 
         if ( $failed.Count -gt 0 ) {
             $out += @{ Name = $label; Result = "not all fetched: $( $failed -join ', ' )"; Level = 'WARN' }
+            $allRead = $false
             continue
         }
-        # Drop versions Lenovo have since replaced.
-        Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue | Where-Object { $keep -notcontains $_.Name } |
-            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
         if ( $names.Count -eq 0 )  { $out += @{ Name = $label; Result = 'Lenovo list no Wi-Fi or Ethernet drivers for this model'; Level = 'WARN' } }
         elseif ( $fetched -gt 0 )  { $out += @{ Name = $label; Result = "updated: $( $names -join ', ' )"; Level = 'OK' } }
         else                       { $out += @{ Name = $label; Result = "already current: $( $names -join ', ' )"; Level = 'SKIP' } }
+    }
+    # Drop versions Lenovo have since replaced, once every list has been read.
+    if ( $allRead ) {
+        Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue | Where-Object { $keep -notcontains $_.Name } |
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     }
     return $out
 }
