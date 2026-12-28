@@ -117,8 +117,26 @@ CPS laptops are **HP ProBook 4 G1ah 14** (AMD). On a clean Windows install the s
 - SoftPaqs are cached on the stick per HP platform ID, so stick clones carry them.
 - HPIA supports HP business models only; consumer HPs get Windows Update drivers instead (exit code 4096).
 - **Wi-Fi with no internet (Dec 2026).** A fresh Windows 11 install on the ProBook 4 G1ah has **no Wi-Fi driver**. HPIA's SoftPaqs are cached per platform on the stick; the first system setting of a build, when offline, unpacks those and installs them with `pnputil /add-driver /subdirs /install` before the Wi-Fi step. Harry chose this over keeping HP's 1.2 GB driver pack on the stick (briefly added, then removed): the first build of each model needs a cable or phone tethering.
-- **`$WinPEDriver$` (Dec 2026).** Option 3 (Refresh-Installers) fetches each model's WLAN/Ethernet SoftPaqs from HP's reference file (`hpia.hpcloud.hp.com/ref/<plat>/...cab`) into `<stick root>\$WinPEDriver$\HP <plat>\<spid>\`, SHA256-checked, stale ones pruned. Models = the `HPModels` list (per-stick, in CPS-Local.ps1, edited on the option 6 "HP laptops" tab; default 8DF7 in CPS-Config.ps1) plus any `Software\HP\SoftPaqs\<plat>` folder; HPIA runs add new models automatically. Harry rejected a hard-coded model list: it must stay editable, including typing a code in by hand.
+- **`$WinPEDriver$` (Dec 2026).** Option 3 (Refresh-Installers) fetches each model's WLAN/Ethernet SoftPaqs from HP's reference file (`hpia.hpcloud.hp.com/ref/<plat>/...cab`) into `<stick root>\$WinPEDriver$\HP <plat>\<spid>\`, SHA256-checked, stale ones pruned. Models = the `HPModels` list (per-stick, in CPS-Local.ps1, edited on the option 6 "Laptop models" tab; default 8DF7 in CPS-Config.ps1) plus any `Software\HP\SoftPaqs\<plat>` folder; HPIA runs add new models automatically. Harry rejected a hard-coded model list: it must stay editable, including typing a code in by hand.
 - Not done: putting the network drivers in `$WinPEDriver$` at the stick root so Windows Setup itself has Wi-Fi. Not needed while Wi-Fi is first used at first logon.
+
+## Lenovo drivers and fast drivers (December 2026)
+
+In-house laptops are HP or Lenovo. `CPS-Lenovo.ps1` mirrors the HP step with **Lenovo.Client.Update** (LCU, Lenovo's own signed PowerShell module from the PowerShell Gallery). Chosen over Thin Installer (needs a repository) and System Update (heavier, has its own UI and service).
+
+- LCU runs in a child process (`Invoke-CPSLenovoUpdate.ps1`) with a time limit and writes JSON. Two passes, as Lenovo advise. Drivers only, reboot type 0 or 3 only.
+- `Install-CPSLenovoDrivers` returns HPIA's codes, so menu option D treats both makes the same.
+- Model key = machine type. Lists come from `download.lenovo.com/catalog/<type>_Win11.xml`; no list means the Windows Update fallback.
+- Settings keys `HPDrivers` / `HPSavedDrivers` in the catalogue now cover both makes; the names were kept so nothing that refers to them breaks.
+- **Not yet run on a real Lenovo.**
+
+**Fast drivers** (`FastDrivers`, off by default) exists because the driver step was 14 of 24 minutes on the last logged ProBook build. What was found:
+
+- HP's audio "installer" (sp174865) is only `pnputil /add-driver .\*.inf /subdirs /install` over 69 drivers for many models. Matching INF hardware IDs, and following `ComponentIDs` to the `SWC\` devices they create, picks 11 for the ProBook 4 G1ah. `amdacpbusext` is not one of them (its IDs are for other chip revisions).
+- Windows Update installs an older audio set during the first session, which is what HP's package then has to replace. So drivers go on in the specialize pass (Setup restarts afterwards) and Windows Update's drivers are held until the end of the build (`ExcludeWUDriversInQualityUpdate`, `SearchOrderConfig`), with a scheduled task as a safety net.
+- Audio is deliberately not in `$WinPEDriver$`: that loads into WinPE's memory, and the package is 590 MB unpacked.
+- HPIA still runs, from a local copy of the saved packs. If the matched audio install fails, HP's full installer runs as before.
+- **Not yet proven on hardware**: needs a second build of the same model with the box ticked. Compare times in the summary and check sound works at first sign-in before making it the default.
 
 ## Decisions worth not re-litigating
 

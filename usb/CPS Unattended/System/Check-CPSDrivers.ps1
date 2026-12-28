@@ -83,19 +83,21 @@ if ( $script:CPSLogFile -and ( Test-Path -LiteralPath $script:CPSLogFile ) ) {
 
 Write-Host ''
 Write-Host '  ================================================' -ForegroundColor 'Cyan'
-Write-Host '   CPS - CHECK HP DRIVERS' -ForegroundColor 'Cyan'
+Write-Host '   CPS - CHECK HP / LENOVO DRIVERS' -ForegroundColor 'Cyan'
 Write-Host "   $env:COMPUTERNAME" -ForegroundColor 'Cyan'
 Write-Host '  ================================================' -ForegroundColor 'Cyan'
 Write-Host ''
 
 # This option is a deliberate request, so run it even if the build step has
 # been switched off for this stick.
-$script:CPSConfigCache.HPDrivers = $true
+$script:CPSConfigCache.HPDrivers     = $true
+$script:CPSConfigCache.LenovoDrivers = $true
 
 $hw = Get-CPSHardwareInfo
-if ( -not $hw.IsHP ) {
-    Write-CPSLog "This laptop is a $( $hw.Manufacturer ) $( $hw.Model ), not an HP." -Level 'SKIP'
-    Write-CPSLog 'This check is for HP laptops only. Windows Update looks after drivers on other makes.' -Level 'INFO'
+$maker = $( if ( $hw.IsHP ) { 'HP' } else { 'Lenovo' } )
+if ( -not $hw.IsHP -and -not $hw.IsLenovo ) {
+    Write-CPSLog "This laptop is a $( $hw.Manufacturer ) $( $hw.Model ), not an HP or a Lenovo." -Level 'SKIP'
+    Write-CPSLog 'This check is for HP and Lenovo laptops only. Windows Update looks after drivers on other makes.' -Level 'INFO'
     exit 0
 }
 
@@ -103,13 +105,13 @@ if ( -not $hw.IsHP ) {
 # ===========================================================================
 # 0. NO INTERNET? THE WI-FI DRIVER MAY BE MISSING
 # ===========================================================================
-# HPIA needs the internet. A freshly installed ProBook has no Wi-Fi driver, so
+# The makers' tools need the internet. A fresh install may have no Wi-Fi driver, so
 # put on any drivers saved on the stick first, then join the stick's Wi-Fi.
 $testTimeout = 5
 if ( $script:CPSConfigCache.OnlineTestTimeoutSeconds ) { $testTimeout = [int] $script:CPSConfigCache.OnlineTestTimeoutSeconds }
 if ( -not ( Test-CPSInternet -TimeoutSeconds $testTimeout ) ) {
     Write-CPSLog 'No internet. Installing the drivers from this stick first, in case the Wi-Fi driver is missing...' -Level 'INFO'
-    try { Install-CPSHPCachedDrivers -EvenIfOnline } catch { Write-CPSLog "$( $_.Exception.Message )" -Level 'WARN' }
+    try { Install-CPSLaptopSavedDrivers -EvenIfOnline } catch { Write-CPSLog "$( $_.Exception.Message )" -Level 'WARN' }
     try { Install-CPSWifiNetworks } catch { Write-CPSLog "Wi-Fi: $( $_.Exception.Message )" -Level 'WARN' }
     if ( -not ( Test-CPSInternet -TimeoutSeconds $testTimeout ) ) {
         Write-CPSLog 'Still no internet. Plug in a network cable or a phone (USB tethering) and try again.' -Level 'FAIL'
@@ -122,7 +124,7 @@ if ( -not ( Test-CPSInternet -TimeoutSeconds $testTimeout ) ) {
 # 1. CHECK
 # ===========================================================================
 try {
-    $check = Install-CPSHPDrivers -ListOnly
+    $check = Install-CPSLaptopDrivers -ListOnly
 } catch {
     Write-CPSLog "The check did not work - $( $_.Exception.Message )" -Level 'FAIL'
     exit 1
@@ -131,14 +133,14 @@ if ( -not $check ) { exit 0 }
 
 Write-Host ''
 if ( $check.Code -eq 4096 ) {
-    # Consumer model: HPIA does not cover it; Windows Update has been listed.
+    # Home model: the maker's tool does not cover it; Windows Update has been listed.
     $missing = 1
 } else {
     $missing = $check.Count
 }
 
 if ( $missing -eq 0 -or $check.Code -in @( 256, 257 ) ) {
-    Write-CPSLog 'This laptop already has every driver HP recommend. Nothing to do.' -Level 'OK'
+    Write-CPSLog "This laptop already has every driver $maker recommend. Nothing to do." -Level 'OK'
     Write-Host ''
     Write-Host '   If the sound still only works after opening the Sound settings,' -ForegroundColor 'Gray'
     Write-Host "   send Harry the log:  $script:CPSLogFile" -ForegroundColor 'Gray'
@@ -170,7 +172,7 @@ if ( -not $Yes ) {
 
 Write-Host ''
 try {
-    $result = Install-CPSHPDrivers
+    $result = Install-CPSLaptopDrivers
 } catch {
     Write-CPSLog "Installing did not work - $( $_.Exception.Message )" -Level 'FAIL'
     exit 1

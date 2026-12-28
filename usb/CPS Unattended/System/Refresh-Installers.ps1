@@ -411,7 +411,7 @@ if ( $needWallpaper ) {
 # ===========================================================================
 # HP IMAGE ASSISTANT
 # ===========================================================================
-# HP's driver tool, used by the "HP drivers" step of a build. Only the tool
+# HP's driver tool, used by the "HP and Lenovo drivers" step of a build. Only the tool
 # itself is cached here (about 7 MB). The drivers it installs depend on the
 # model, so they are fetched during the build and then kept on the stick in
 # Software\HP\SoftPaqs\ for next time.
@@ -437,6 +437,26 @@ if ( ( Get-Command 'Update-CPSHPIAOnStick' -ErrorAction SilentlyContinue ) -and
     $models = @( Get-ChildItem -LiteralPath ( Join-Path $script:HPDir 'SoftPaqs' ) -Directory -ErrorAction SilentlyContinue )
     if ( $models.Count -gt 0 ) {
         Write-Item -Name 'HP saved drivers' -Message "saved for $( $models.Count ) model(s): $( ( $models | ForEach-Object { $_.Name } ) -join ', ' )" -Level 'INFO'
+    }
+}
+
+
+# ===========================================================================
+# LENOVO DRIVER TOOL
+# ===========================================================================
+# The same for Lenovo laptops: their driver tool (a few MB), and the Wi-Fi
+# and Ethernet drivers of each model on the option 6 list.
+
+if ( ( Get-Command 'Update-CPSLenovoToolOnStick' -ErrorAction SilentlyContinue ) -and
+     -not ( $config.ContainsKey( 'LenovoDrivers' ) -and -not $config.LenovoDrivers ) -and
+     -not $Only ) {
+
+    Write-Head 'Lenovo drivers'
+    $script:CPSConfigCache = $config
+    foreach ( $ln in @( Update-CPSLenovoToolOnStick -Force:$Force ) + @( Update-CPSWinPELenovoDrivers -Force:$Force ) ) {
+        if ( -not $ln ) { continue }
+        Write-Item -Name $ln.Name -Message $ln.Result -Level $ln.Level
+        $summary += $ln
     }
 }
 

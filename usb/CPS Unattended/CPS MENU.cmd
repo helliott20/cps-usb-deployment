@@ -87,6 +87,7 @@ set "CPS_HOOKS_OK=1"
 if exist "%~d0\autounattend.xml" (
   findstr /c:"Add-CPSWifi" "%~d0\autounattend.xml" >nul 2>&1 || set "CPS_HOOKS_OK="
   findstr /c:"Install-CPSEarlyApps" "%~d0\autounattend.xml" >nul 2>&1 || set "CPS_HOOKS_OK="
+  findstr /c:"Install-CPSSetupDrivers" "%~d0\autounattend.xml" >nul 2>&1 || set "CPS_HOOKS_OK="
 )
 if not defined CPS_HOOKS_OK if exist "%ROOT%System\Repair-CPSAnswerFile.ps1" (
   powershell.exe -ExecutionPolicy Bypass -NoProfile -File "%ROOT%System\Repair-CPSAnswerFile.ps1"
@@ -138,8 +139,8 @@ echo         Clears the last job's files and recordings and puts
 echo         the CPS settings back. Stays signed in to Office,
 echo         Dropbox and Chrome. A few minutes.
 echo.
-echo     D   Check the drivers on an HP laptop
-echo         Finds missing or out of date HP drivers, then asks
+echo     D   Check the drivers on an HP or Lenovo laptop
+echo         Finds missing or out of date drivers, then asks
 echo         before installing them. Fixes sound that only works
 echo         after opening the Sound settings. Needs internet.
 echo.
@@ -324,11 +325,11 @@ REM ===========================================================================
 cls
 echo.
 echo   ==========================================================
-echo     CHECK THE DRIVERS ON AN HP LAPTOP
+echo     CHECK THE DRIVERS ON AN HP OR LENOVO LAPTOP
 echo   ==========================================================
 echo.
-echo     Asks HP which drivers this exact laptop should have, and
-echo     shows anything missing or out of date. Nothing is
+echo     Asks HP or Lenovo which drivers this exact laptop should
+echo     have, and shows anything missing or out of date. Nothing is
 echo     installed until you say yes.
 echo.
 echo     Needs internet. The check takes a minute or two;

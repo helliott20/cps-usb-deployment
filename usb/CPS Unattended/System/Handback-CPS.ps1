@@ -476,6 +476,13 @@ if ( $WhatIf ) {
         } else {
             Write-CPSLog 'No CPS Windows Update policies found' -Level 'SKIP'
         }
+        # The fast-drivers method holds driver updates back during a build and
+        # lets them go at the end; this is for a build that was cut short.
+        if ( ( Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\CPS' -Name 'DriverUpdatesHeld' -ErrorAction SilentlyContinue ) ) {
+            Set-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching' -Name 'SearchOrderConfig' -Type 'DWord' -Value 1 -Force -ErrorAction SilentlyContinue
+            Remove-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\CPS' -Name 'DriverUpdatesHeld' -Force -ErrorAction SilentlyContinue
+            Unregister-ScheduledTask -TaskName 'CPS - driver updates back on' -Confirm:$false -ErrorAction SilentlyContinue
+        }
     } catch {
         Write-CPSLog "Could not remove the update policies - $( $_.Exception.Message )" -Level 'WARN'
     }

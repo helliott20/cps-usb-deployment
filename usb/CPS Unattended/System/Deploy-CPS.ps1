@@ -74,7 +74,7 @@ $script:CPSConfigCache = & ( Join-Path $here 'CPS-Config.ps1' )
 . ( Join-Path $here 'CPS-Download.ps1' )
 . ( Join-Path $here 'CPS-Tasks.ps1' )
 # Optional, so a stick part way through an update still builds; without it
-# the "HP drivers" box simply reports that the step is unavailable.
+# the "HP and Lenovo drivers" box simply reports that the step is unavailable.
 if ( Test-Path -LiteralPath ( Join-Path $here 'CPS-Drivers.ps1' ) ) {
     . ( Join-Path $here 'CPS-Drivers.ps1' )
 }
@@ -595,6 +595,11 @@ function Show-CPSPicker {
 # DECIDE WHAT TO DO
 # ===========================================================================
 
+# Fast drivers (test): Windows Setup may have told Windows Update to leave
+# drivers alone. The end of this script undoes that; this timer does if the
+# window is closed before then.
+if ( Get-Command 'Register-CPSDriverHoldSafety' -ErrorAction SilentlyContinue ) { Register-CPSDriverHoldSafety }
+
 $selectedAppKeys   = @()
 $selectedTweakKeys = @()
 
@@ -623,6 +628,7 @@ if ( $Apps ) {
 
         if ( $null -eq $choice ) {
             Write-CPSLog 'Cancelled - nothing was changed.' -Level 'WARN'
+            if ( Get-Command 'Resume-CPSDriverUpdates' -ErrorAction SilentlyContinue ) { $null = Resume-CPSDriverUpdates }
             Start-Sleep -Seconds 3
             exit 0
         }
@@ -1431,6 +1437,12 @@ if ( $selectedTweakKeys.Count -gt 0 -and -not $WhatIf ) {
     }
     $script:CPSProgress = $null
     Write-Progress -Id 2 -Activity 'Applying settings' -Completed
+}
+
+
+# The drivers are done, so Windows Update may look after them from here on.
+if ( ( Get-Command 'Resume-CPSDriverUpdates' -ErrorAction SilentlyContinue ) -and ( Resume-CPSDriverUpdates ) ) {
+    Write-CPSLog 'Windows Update can install drivers again' -Level 'INFO'
 }
 
 
