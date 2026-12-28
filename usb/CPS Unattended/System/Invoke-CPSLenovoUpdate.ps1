@@ -20,7 +20,7 @@ param(
     [Parameter(Mandatory)] [string] $LogPath,
     [string] $StickPackages,
     [switch] $ListOnly,
-    # Pretend to be this machine type. Only for testing.
+    # Machine type. Worked out from the laptop if left out.
     [string] $Model
 )
 
@@ -52,8 +52,14 @@ try {
         # Not a problem: how PowerShell reports a "Select-Object -First 1".
         $problems = @( $problems | Where-Object { $_ -and "$_" -notmatch 'StopUpstreamCommandsException' } )
         foreach ( $e in $problems ) { Write-Line "  note: $e" }
-        # "Nothing needed" must not hide "could not look".
-        if ( $pass -eq 1 -and $found.Count -eq 0 -and $problems.Count -gt 0 ) { throw "$( $problems.Count ) of Lenovo's packages could not be checked - $( $problems[0] )" }
+        # "Nothing needed" must not hide "could not look". A dead link or two
+        # is normal; not getting through most of the list is not.
+        if ( $pass -eq 1 -and $found.Count -eq 0 ) {
+            $done = 0; $of = 0
+            if ( "$( Get-Content -LiteralPath $detail -Raw -ErrorAction SilentlyContinue )" -match 'Evaluated (\d+) of (\d+) package' ) { $done = [int] $Matches[1]; $of = [int] $Matches[2] }
+            Write-Line "  checked $done of $of packages"
+            if ( $of -eq 0 -or $done * 2 -lt $of ) { throw "only $done of Lenovo's $of packages could be checked$( if ( $problems.Count ) { " - $( $problems[0] )" } )" }
+        }
 
         # Drivers only, silent only, and none that restart the laptop.
         $want = @()

@@ -461,7 +461,7 @@ function Install-CPSWindowsUpdateDrivers {
     # The fast method may have told Windows Update to leave drivers alone.
     if ( -not $ListOnly -and ( Get-Command 'Resume-CPSDriverUpdates' -ErrorAction SilentlyContinue ) ) { $null = Resume-CPSDriverUpdates }
 
-    Write-CPSLog 'Asking Windows Update for drivers for this laptop instead (can take a few minutes)...' -Level 'INFO'
+    Write-CPSLog 'Asking Windows Update for drivers for this laptop (can take a few minutes)...' -Level 'INFO'
     try {
         $session  = New-Object -ComObject 'Microsoft.Update.Session'
         $searcher = $session.CreateUpdateSearcher()
@@ -474,11 +474,13 @@ function Install-CPSWindowsUpdateDrivers {
 
         $toGet = New-Object -ComObject 'Microsoft.Update.UpdateColl'
         foreach ( $u in $found.Updates ) {
+            # Makers send BIOS and firmware updates this way too. Drivers only.
+            if ( "$( $u.DriverClass )" -eq 'Firmware' ) { Write-CPSLog "  left alone: $( $u.Title ) (firmware)" -Level 'INFO'; continue }
             if ( -not $u.EulaAccepted ) { try { $u.AcceptEula() } catch { } }
             [void] $toGet.Add( $u )
             Write-CPSLog "  found: $( $u.Title )" -Level 'INFO'
         }
-        if ( $ListOnly ) { return }
+        if ( $ListOnly -or $toGet.Count -eq 0 ) { return }
 
         $dl = $session.CreateUpdateDownloader()
         $dl.Updates = $toGet

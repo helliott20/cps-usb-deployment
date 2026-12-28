@@ -128,6 +128,7 @@ In-house laptops are HP or Lenovo. `CPS-Lenovo.ps1` mirrors the HP step with **L
 - `Install-CPSLenovoDrivers` returns HPIA's codes, so menu option D treats both makes the same.
 - Model key = machine type. Lists come from `download.lenovo.com/catalog/<type>_Win11.xml`; no list means the Windows Update fallback.
 - Settings keys `HPDrivers` / `HPSavedDrivers` in the catalogue now cover both makes; the names were kept so nothing that refers to them breaks.
+- CPS's Lenovo is the **ThinkPad E590** (types 20NB, 20NC; both default entries). Its Windows 11 list has 25 packages but no audio or Ethernet: Lenovo list those for Windows 10 only (Synaptics audio r0yac25w). The step therefore also asks Windows Update when a model's list has no Audio category. Firmware offered by Windows Update is skipped.
 - **Not yet run on a real Lenovo.**
 
 **Fast drivers** (`FastDrivers`, off by default) exists because the driver step was 14 of 24 minutes on the last logged ProBook build. What was found:
