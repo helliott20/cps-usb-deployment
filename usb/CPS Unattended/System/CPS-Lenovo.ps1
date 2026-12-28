@@ -409,7 +409,7 @@ function Install-CPSLenovoDrivers {
     $result = Join-Path $work 'result.json'
     Remove-Item -LiteralPath $result -Force -ErrorAction SilentlyContinue
 
-    $workerArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$( Join-Path $PSScriptRoot 'Invoke-CPSLenovoUpdate.ps1' )`" -Module `"$module`" -Packages `"$pkgs`" -Result `"$result`" -LogPath `"$log`""
+    $workerArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$( Join-Path $PSScriptRoot 'Invoke-CPSLenovoUpdate.ps1' )`" -Module `"$module`" -Packages `"$pkgs`" -Result `"$result`" -LogPath `"$log`" -Model $( $hw.LenovoType )"
     if ( $stick )    { $workerArgs += " -StickPackages `"$stick`"" }
     if ( $ListOnly ) { $workerArgs += ' -ListOnly' }
     Write-CPSLog $( if ( $ListOnly ) { 'Asking Lenovo what this laptop is missing. A minute or two...' } else { 'Running Lenovo''s driver tool. This usually takes 5-20 minutes...' } ) -Level 'INFO'
