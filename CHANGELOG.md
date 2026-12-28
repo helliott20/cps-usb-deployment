@@ -7,6 +7,8 @@ Add each change under **Unreleased** as you make it. The Release workflow (Actio
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-28
+
 ### Added
 - **Lenovo laptops get their drivers from Lenovo's own tool**, the way HP laptops do from HP Image Assistant. The build's driver step (now "HP and Lenovo drivers") and menu option D work on both. It uses Lenovo.Client.Update, Lenovo's signed PowerShell module: drivers only, never BIOS, firmware or apps. Packages are kept on the stick for the next build of the same model, and are used when a build starts with no internet. Option 3 keeps the tool up to date and puts each listed Lenovo's Wi-Fi and Ethernet drivers in `$WinPEDriver$`. A Lenovo with no list gets its drivers from Windows Update, and so does the sound on one whose Windows 11 list has no sound driver, such as the ThinkPad E590, which is on the list of models from the start. BIOS and firmware that Windows Update offers as "drivers" are left alone. New settings `LenovoDrivers` (on), `LenovoModels`, `LenovoDriversTimeoutMinutes`.
 - **Fast drivers, a test method, off by default** (`FastDrivers`, option 6, "Builds and updates"). From the second build of a model, Windows Setup installs the drivers saved on the stick that match that laptop, and Windows Update is kept from installing its own until the build has finished. The normal driver step still runs as the final check, skips the HP audio package when all of it is already on, and falls back to HP's full installer if anything is missing. The menu adds the call to the stick's `autounattend.xml` by itself; it does nothing while the setting is off.
